@@ -1,19 +1,25 @@
-# Adds the macOS and Linux versions of the desktop app to every release.
+# Adds the macOS, Linux and Android versions of the app to every release.
 #
 # How to use it:
 #   1. Build the Windows .exe on your PC (npm run dist:win).
-#   2. On GitHub: Releases -> "Draft a new release", make a new tag (e.g. v1.0.1),
+#   2. On GitHub: Releases -> "Draft a new release", make a new tag (e.g. v1.0.2),
 #      attach the .exe from release/, and click "Publish release".
-#   3. This workflow then builds the Mac and Linux versions from the code at that
-#      tag and attaches them to the same release (takes about 5-10 minutes).
+#   3. This workflow then builds the Mac, Linux and Android versions from the code
+#      at that tag and attaches them to the same release (about 5-10 minutes).
 #
 # A Mac app can only be built on a Mac and a Linux AppImage on Linux, so GitHub
-# lends us one of each. The version in the file names comes from the tag
-# (v1.0.1 -> 1.0.1), so it always matches the release.
+# lends us one of each. The Android app (.apk) is built on Linux, which has the
+# Android SDK. The version in the file names comes from the tag (v1.0.2 -> 1.0.2),
+# so it always matches the release.
 #
-# To add them to a release that already exists: Actions tab -> "Desktop builds"
-# -> "Run workflow", and type the release's tag (e.g. v1.0.0).
-name: Desktop builds
+# To add builds to a release that already exists: Actions tab -> "App builds"
+# -> "Run workflow", type the release's tag (e.g. v1.0.1) and pick what to build.
+# Mac/Linux are built from the code at that tag; Android from the current code
+# on the branch you run it on (so an older release can get an Android version).
+#
+# The Android app is signed with the key in the repository secrets
+# ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS (see README).
+name: App builds
 
 on:
   release:
@@ -21,14 +27,24 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag of the release to add the Mac and Linux builds to (e.g. v1.0.0)
+        description: Tag of the release to add the builds to (e.g. v1.0.1)
         required: true
+      only:
+        description: What to build
+        type: choice
+        options: [all, android, mac-linux]
+        default: all
 
 permissions:
   contents: write          # needed to attach files to a Release
 
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  build:
+  desktop:
+    if: github.event_name == 'release' || inputs.only != 'android'
     strategy:
       fail-fast: false     # if the Mac build fails, still finish the Linux one
       matrix:
@@ -38,9 +54,6 @@ jobs:
           - os: ubuntu-latest
             target: --linux
     runs-on: ${{ matrix.os }}
-    env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,3 +75,52 @@ jobs:
           files=(release/*.dmg release/*.zip release/*.AppImage release/*.tar.gz)
           if [ ${#files[@]} -eq 0 ]; then echo "No installers were built"; exit 1; fi
           gh release upload "$TAG" "${files[@]}" --clobber
+
+  android:
+    if: github.event_name == 'release' || inputs.only != 'mac-linux'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # a new release: the code at its tag. "Run workflow": the current code.
+          ref: ${{ github.event_name == 'release' && env.TAG || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+      - run: npm run build
+      # copy the built game (dist/) into the Android project
+      - run: npx cap sync android
+      - name: Unpack the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing, so the app can't be signed (see README)"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/parkour-range.p12"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/parkour-range.p12" >> "$GITHUB_ENV"
+      - name: Build the APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+      - name: Check it is signed
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
+      - name: Attach to the release
+        run: |
+          out="Parkour Range-${TAG#v}-android.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$out"
+          gh release upload "$TAG" "$out" --clobber

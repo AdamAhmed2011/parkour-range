@@ -18,7 +18,8 @@ Version numbers follow `major.minor.patch` (see the README).
   Explosions near you make the controller rumble.
 - Signs, hints and level intros name the controls you're actually using
   (keys, controller buttons or touch buttons), and switch when you change.
-- Mac and Linux versions are now built automatically for every GitHub Release.
+- **Android app** (`.apk`): fullscreen and sideways, with the touch controls and the game's own icon.
+- Mac, Linux and Android versions are now built automatically for every GitHub Release.
 - Self-tests for device detection, controller play and touch play (518 tests in all).
 
 ### Changed

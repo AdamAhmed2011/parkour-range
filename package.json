@@ -21,6 +21,9 @@
   },
   "devDependencies": {
     "@anthropic-ai/claude-code": "^2.1.332",
+    "@capacitor/android": "8.6.3",
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/core": "8.6.3",
     "@types/three": "0.180.0",
     "cannon-es": "0.20.0",
     "electron": "45.3.2",

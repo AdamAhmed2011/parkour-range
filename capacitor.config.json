@@ -1,0 +1,8 @@
+{
+  "appId": "io.parkourrange.game",
+  "appName": "Parkour Range",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0d1017"
+  }
+}

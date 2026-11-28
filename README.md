@@ -49,16 +49,17 @@ What you get in `release/`:
 - **Linux**: `.AppImage` (make it executable, then double-click) and `.tar.gz`
 
 A Mac app can only be built on a Mac, and the Linux AppImage on Linux, so
-GitHub builds those for you (`.github/workflows/desktop.yml`):
+GitHub builds those for you, together with the Android app
+(`.github/workflows/desktop.yml`):
 
 1. Build the Windows version on your PC: `npm run dist:win`.
 2. On GitHub, go to **Releases → Draft a new release**, make a new tag
-   (e.g. `v1.0.1`), attach the `.exe` files from `release/`, and publish.
-3. About 5–10 minutes later the Mac and Linux versions appear on the same
-   release by themselves.
+   (e.g. `v1.0.2`), attach the `.exe` files from `release/`, and publish.
+3. About 5–10 minutes later the Mac, Linux and Android versions appear on the
+   same release by themselves.
 
-To add them to an older release, open the **Actions** tab → **Desktop builds**
-→ **Run workflow** and type that release's tag.
+To add them to an older release, open the **Actions** tab → **App builds**
+→ **Run workflow**, type that release's tag and pick what to build.
 
 In the desktop app, **F11** switches fullscreen. Best times and settings are
 saved in the app's own folder, separate from the browser version.
@@ -71,6 +72,29 @@ so the first launch shows a warning:
 
 The app icon is `build/icon.png` (1024×1024). Replace it with your own and
 rebuild; the Windows, Mac and Linux icon files are made from it.
+
+## Android app
+
+The Android app is the same game inside a real Android app, made with
+[Capacitor](https://capacitorjs.com) (it shows the game in the phone's built-in
+Chrome). It opens fullscreen and sideways, and uses the touch controls.
+The Android project is the `android/` folder; `capacitor.config.json` sets the
+app's name and ID (`io.parkourrange.game`).
+
+GitHub builds the `.apk` for every release (see above), so you don't need
+Android Studio. To install it, open the release on your phone, download the
+`.apk`, and allow your browser to install apps when Android asks.
+
+**The signing key.** Android only installs updates that are signed with the
+same key as the version already on the phone. The key lives in GitHub as three
+repository secrets (**Settings → Secrets and variables → Actions**):
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`.
+Keep a backup of the key file and its password somewhere safe outside the
+project: if it's lost, players have to uninstall the app before they can
+install a new version.
+
+To build it on your own PC instead, install [Android Studio](https://developer.android.com/studio),
+then run `npm run build`, `npx cap sync android` and `npx cap open android`.
 
 ## Where things are (`src/`)
 
