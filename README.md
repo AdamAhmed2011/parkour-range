@@ -48,11 +48,17 @@ What you get in `release/`:
 - **macOS**: `.dmg` and `.zip`, for Intel (`x64`) and Apple Silicon (`arm64`) Macs
 - **Linux**: `.AppImage` (make it executable, then double-click) and `.tar.gz`
 
-A Mac app can only be built on a Mac, and the Linux AppImage on Linux. The
-easy way to get all three is GitHub: `.github/workflows/desktop.yml` builds
-every OS. Run it from the **Actions** tab, or push a version tag
-(`git tag v1.0.0`, then `git push --tags`) to also publish a GitHub Release
-with the installers attached.
+A Mac app can only be built on a Mac, and the Linux AppImage on Linux, so
+GitHub builds those for you (`.github/workflows/desktop.yml`):
+
+1. Build the Windows version on your PC: `npm run dist:win`.
+2. On GitHub, go to **Releases → Draft a new release**, make a new tag
+   (e.g. `v1.0.1`), attach the `.exe` files from `release/`, and publish.
+3. About 5–10 minutes later the Mac and Linux versions appear on the same
+   release by themselves.
+
+To add them to an older release, open the **Actions** tab → **Desktop builds**
+→ **Run workflow** and type that release's tag.
 
 In the desktop app, **F11** switches fullscreen. Best times and settings are
 saved in the app's own folder, separate from the browser version.
