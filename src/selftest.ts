@@ -16,6 +16,7 @@ import { PLAYER, SIM, BAZOOKA, CAMERA } from './config';
 import { jumpArc, jumpHeight, rocketJump } from './abilities';
 import { Segment } from './level';
 import { LEVELS } from './levels';
+import { detectPlatform } from './platform';
 
 interface Result { name: string; pass: boolean; detail: string; }
 
@@ -398,6 +399,100 @@ async function run(game: Game): Promise<Result[]> {
     const tipText = document.getElementById('tip')!.textContent ?? '';
     check('tutorial: tip pops up at the obstacle', tipText.startsWith('Slide') && tipText.includes(' C '), `tip shown: "${tipText}"`);
     game.loadLevel(0);
+
+    // ------------------------------------------------ devices: Android / iPhone / desktop ---
+    const android = detectPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36', 5, true);
+    const iphone = detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', 5, true);
+    const ipad = detectPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15', 5, true);
+    const windows = detectPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36', 0, false);
+    check('detects Android / iPhone / iPad / desktop', android.android && android.touch && iphone.ios && iphone.touch && ipad.ios && ipad.touch && !windows.touch && !windows.android,
+      `Android ${JSON.stringify(android)} · iPhone touch ${iphone.touch} · iPad ios ${ipad.ios} · Windows touch ${windows.touch}`);
+
+    // ------------------------------------------------ game controller (a pretend one) ---
+    game.loadLevel(0);
+    settle(flat, 0);
+    game.botInput = null;                                // use the real input path
+    const pad = { connected: true, id: 'Test controller', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    const realPads = game.pad.getPads;
+    game.pad.getPads = () => [pad as unknown as Gamepad];
+    const padFrame = (n: number): void => { for (let i = 0; i < n; i++) { game.pad.update(DT, false); game.step(DT); } };
+    const z0pad = player.pos.z;
+    pad.axes[1] = -1;                                    // left stick forward
+    padFrame(secs(0.5));
+    const movedPad = z0pad - player.pos.z;
+    pad.buttons[0] = { pressed: true, value: 1 };        // A = jump
+    padFrame(2);
+    const padJumped = !player.grounded;
+    pad.buttons[0] = { pressed: false, value: 0 };
+    game.bazooka.cooldownLeft = 0;
+    pad.buttons[7] = { pressed: true, value: 1 };        // RT = fire
+    padFrame(2);
+    const padFired = game.bazooka.cooldownLeft > 0;
+    pad.buttons[7] = { pressed: false, value: 0 };
+    const yaw0 = game.rig.yaw;
+    pad.axes[2] = 1;                                     // right stick right = look right
+    padFrame(secs(0.25));
+    const padLooked = game.rig.yaw < yaw0 - 0.3;
+    pad.axes = [0, 0, 0, 0];
+    padFrame(secs(0.5));
+    check('controller: move, jump, fire, look', game.input.source === 'gamepad' && movedPad > 2 && padJumped && padFired && padLooked,
+      `source ${game.input.source}, moved ${movedPad.toFixed(1)} m, jumped ${padJumped}, fired ${padFired}, turned ${((yaw0 - game.rig.yaw) * 180 / Math.PI).toFixed(0)}°`);
+    game.menu.refresh();
+    const padSign = game.tutorial.allText;
+    check('signs show controller buttons', padSign.includes('Press A to jump'), padSign.split('\n')[0]);
+    game.pad.getPads = realPads;
+    game.input.releaseVirtual('pad');
+    game.input.analog.pad.x = game.input.analog.pad.y = 0;
+
+    // ------------------------------------------------ touch screen (pretend fingers) ---
+    settle(flat, 0);
+    game.botInput = null;
+    game.touch.show(true);
+    const finger = (type: string, id: number, x: number, y: number, el: Element = game.touch.root): void => {
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    };
+    const z0t = player.pos.z;
+    finger('pointerdown', 11, 120, 500);                  // thumb on the left half...
+    finger('pointermove', 11, 120, 380);                  // ...pushed all the way up = run + sprint
+    step(secs(0.6));
+    const movedTouch = z0t - player.pos.z;
+    const sprintTouch = game.input.isHeld('sprint');
+    finger('pointerup', 11, 120, 380);
+    step(secs(0.3));
+    const jumpBtn = document.getElementById('tb-jump')!;
+    finger('pointerdown', 12, 1100, 600, jumpBtn);
+    step(2);
+    const touchJumped = !player.grounded;
+    finger('pointerup', 12, 1100, 600, jumpBtn);
+    while (!player.grounded) step();
+    game.bazooka.cooldownLeft = 0;
+    const fireBtn = document.getElementById('tb-fire')!;
+    finger('pointerdown', 13, 1000, 560, fireBtn);
+    step(2);
+    const touchFired = game.bazooka.cooldownLeft > 0;
+    finger('pointerup', 13, 1000, 560, fireBtn);
+    const yawT = game.rig.yaw;
+    finger('pointerdown', 14, 900, 300);                  // drag on the right half = look
+    finger('pointermove', 14, 1000, 300);
+    finger('pointerup', 14, 1000, 300);
+    const touchLooked = game.rig.yaw < yawT - 0.1;
+    check('touch: joystick, sprint, JUMP, FIRE, look', game.input.source === 'touch' && movedTouch > 3 && sprintTouch && touchJumped && touchFired && touchLooked,
+      `source ${game.input.source}, moved ${movedTouch.toFixed(1)} m, sprint ${sprintTouch}, jumped ${touchJumped}, fired ${touchFired}, looked ${touchLooked}`);
+    game.menu.refresh();
+    check('signs show touch buttons', game.tutorial.allText.includes('Press JUMP to jump'), game.tutorial.allText.split('\n')[0]);
+    game.touch.show(false);
+    game.input.setSource('keyboard');
+    game.menu.refresh();
+    game.botInput = bot;
+
+    // touch / controller play needs no mouse lock: the game runs, and the pause button stops it
+    game.testMode = false;
+    game.input.virtualPlaying = true;
+    const runsWithoutLock = !game.paused;
+    game.input.virtualPlaying = false;
+    const pausesAgain = game.paused;
+    game.testMode = true;
+    check('touch/controller play without mouse lock', runsWithoutLock && pausesAgain, `running ${runsWithoutLock}, paused after pause ${pausesAgain}`);
 
     // landing ring predicts where a jump lands
     settle(flat, 0);

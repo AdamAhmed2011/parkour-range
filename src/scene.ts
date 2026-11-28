@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CAMERA } from './config';
+import { PLATFORM } from './platform';
 
 export interface World3D {
   renderer: THREE.WebGLRenderer;
@@ -22,8 +23,9 @@ export interface World3D {
 }
 
 export function createWorld(container: HTMLElement): World3D {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));   // capped: big speed-up on high-DPI screens
+  // phones: lower resolution and smaller shadows so it stays smooth
+  const renderer = new THREE.WebGLRenderer({ antialias: !PLATFORM.mobile, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, PLATFORM.mobile ? 1.25 : 1.5));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -46,7 +48,7 @@ export function createWorld(container: HTMLElement): World3D {
   // sun: its shadow box follows the player (see followShadow), so it can stay small and sharp
   const sun = new THREE.DirectionalLight(0xfff2e0, 2.5);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(PLATFORM.mobile ? 1024 : 2048);
   sun.shadow.radius = 3;
   sun.shadow.bias = -0.0005;
   const sc = sun.shadow.camera;

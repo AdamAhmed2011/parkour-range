@@ -97,7 +97,10 @@ is there, with a comment. Try changing `sprintSpeed` or `jumpSpeed` and save.
 | `race.ts` | Checkpoints, timer, best time |
 | `furniture.ts` | The chairs and table (physics objects you can blast) |
 | `hud.ts` | Everything on screen: timer, speed, messages, settings |
-| `input.ts` | Keyboard and mouse |
+| `input.ts` | Keyboard and mouse (and combines touch + controller input) |
+| `touch.ts` | On-screen joystick and buttons for phones and tablets |
+| `gamepad.ts` | Game controller support (Xbox, PlayStation...) |
+| `platform.ts` | Works out the device (Android, iPhone, desktop) |
 | `audio.ts` | Sound effects (made in code, no sound files) |
 | `scene.ts` | Renderer, lights, sky, ground |
 | `selftest.ts` | The robot tests |

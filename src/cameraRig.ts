@@ -51,6 +51,12 @@ export class CameraRig {
 
   get turning(): boolean { return this.turnLeft > 0; }
 
+  /** Turn by an amount in radians (controller right stick). */
+  addLook(dYaw: number, dPitch: number): void {
+    this.yaw += dYaw;
+    this.pitch = Math.max(-CAMERA.pitchLimit, Math.min(CAMERA.pitchLimit, this.pitch + dPitch));
+  }
+
   setLook(yaw: number, pitch = 0): void {
     this.turnLeft = 0;
     this.yaw = yaw;

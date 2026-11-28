@@ -29,7 +29,7 @@ export const LEVELS: LevelDef[] = [
     name: 'First Steps',
     signs: false,
     intro: (k) => [
-      `Move with ${k('forward')}${k('left')}${k('back')}${k('right')} and look around with the mouse.`,
+      `Move with ${k('move')} and look around with ${k('look')}.`,
       `Press ${k('jump')} to jump across to the next platform.`,
     ],
     build: (L, G) => {

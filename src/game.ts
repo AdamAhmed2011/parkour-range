@@ -34,6 +34,9 @@ import { Bindings, Action } from './bindings';
 import { Menu } from './menu';
 import { Tutorial } from './tutorial';
 import { Breakables } from './breakable';
+import { PLATFORM } from './platform';
+import { TouchControls } from './touch';
+import { GamepadInput } from './gamepad';
 import { DIFFICULTIES, Difficulty, DifficultyId, applyDifficulty } from './difficulty';
 
 export type Mode = 'play' | 'orbit';
@@ -59,6 +62,8 @@ export class Game {
   readonly sound = new Sound();
   readonly controls: OrbitControls;
   readonly landing: LandingMarker;
+  readonly touch: TouchControls;
+  readonly pad: GamepadInput;
   readonly atmosphere: Atmosphere;
   readonly bindings = new Bindings();
   readonly menu: Menu;
@@ -102,6 +107,7 @@ export class Game {
     this.bazooka.onExplode = (p) => {
       const d = p.distanceTo(this.player.pos);
       this.rig.addShake(0.22 * Math.max(0, 1 - d / 14));
+      if (d < 14) this.pad.rumble(0.9 * (1 - d / 14));     // controller rumble
       if (this.breakables.blast(p, BAZOOKA.explosionRadius)) this.sound.crumble();   // smash cracked walls
     };
 
@@ -143,6 +149,19 @@ export class Game {
     };
     this.menu = new Menu(this.bindings, this.input, () => this.menuPlay(), () => this.hud.toggleSettings());
     this.menu.onChange = () => { this.hud.setHint(this.hintText()); this.tutorial?.refresh(); };
+
+    // touch screens (Android, iPhone, tablets) and game controllers
+    document.body.classList.toggle('touch', PLATFORM.touch);
+    document.body.classList.toggle('android', PLATFORM.android);
+    if (PLATFORM.touch) this.input.source = 'touch';
+    this.touch = new TouchControls(this.input);
+    this.touch.onPause = () => this.togglePause();
+    this.pad = new GamepadInput(this.input, this.rig);
+    this.pad.onStart = () => { if (this.paused || this.mode !== 'play') this.menuPlay(); else this.togglePause(); };
+    this.pad.onMenuConfirm = () => this.menuPlay();
+    this.pad.onConnect = (on) => this.hud.message(on ? 'Controller connected' : 'Controller disconnected');
+    // signs and hints name the controls you are using right now
+    this.input.onSourceChange = () => this.menu.onChange();
 
     let saved = 0;
     try {
@@ -195,7 +214,7 @@ export class Game {
     };
     this.race.onFinish = () => this.levelComplete();
     this.race.record = !this.testMode;
-    this.tutorial = new Tutorial(scene, this.level, this.bindings, this.difficulty.autoSprint);
+    this.tutorial = new Tutorial(scene, this.level, (a) => this.input.label(a), this.difficulty.autoSprint);
     this.tutorial.onTip = (title, text) => this.hud.tip(title, text);
 
     const c = this.level.bounds.getCenter(new THREE.Vector3());
@@ -242,7 +261,7 @@ export class Game {
 
   private showMenu(state: 'start' | 'paused' | 'complete'): void {
     const def = this.level.def;
-    const k = (a: string): string => this.bindings.describe(a as never).split(' / ')[0];
+    const k = (a: string): string => this.input.label(a);
     const intro = def.intro(k, this.difficulty.autoSprint).join(' ');
     this.refreshLevelList();
     if (state === 'complete') {
@@ -287,18 +306,38 @@ export class Game {
 
   frame(): void {
     const dt = Math.min(this.clock.getDelta(), SIM.maxFrameTime);
+    this.pad.update(dt, this.paused || this.menu.visible);
     this.advance(dt);
     this.render(dt);
   }
 
-  /** The game is frozen while the menu is open (mouse not locked). */
-  get paused(): boolean { return this.mode === 'play' && !this.input.locked && !this.testMode; }
+  /** The game is frozen while the menu is open (mouse not locked, and not playing by touch/controller). */
+  get paused(): boolean { return this.mode === 'play' && !this.input.locked && !this.input.virtualPlaying && !this.testMode; }
 
-  /** Play / Resume: lock the mouse (this also closes the menu). */
+  /** Play / Resume. Mouse: lock the pointer. Touch / controller: just start (no pointer to lock). */
   play(): void {
     this.sound.unlock();
     if (this.mode !== 'play') this.setMode('play');
-    this.input.lock();
+    if (PLATFORM.touch || this.input.source !== 'keyboard') {
+      this.input.virtualPlaying = true;
+      this.menu.hide();
+      this.input.clearPresses();
+      if (PLATFORM.touch) this.goFullscreen();
+    } else {
+      this.input.lock();
+    }
+  }
+
+  /** Phones: fill the screen and turn sideways if the browser allows it. */
+  private goFullscreen(): void {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen?.();
+      Promise.resolve(p).then(() => {
+        const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        return o?.lock?.('landscape');
+      }).catch(() => { /* not allowed here: fine */ });
+    } catch { /* no fullscreen on this browser */ }
   }
 
   /** Run as many fixed steps as the elapsed time needs. */
@@ -333,8 +372,8 @@ export class Game {
   private readInput(): MoveInput {
     const i = this.input;
     return {
-      forward: i.axis('back', 'forward'),
-      right: i.axis('left', 'right'),
+      forward: i.move().forward,                            // keys + touch joystick + controller stick
+      right: i.move().right,
       sprint: this.difficulty.autoSprint || i.isHeld('sprint'),   // Easy: always sprinting
       crouch: i.isHeld('slide'),
       yaw: this.rig.yaw,
@@ -396,6 +435,9 @@ export class Game {
       this.bazooka.updateAim(this.eye, this.rig.forward(this.aim), this.player, true);
       this.hud.setAirBoosts(this.player.airBoosts, this.player.grounded);
       this.hud.setWallHint(this.player.wallActive ? 0 : this.player.wallHint);
+      const touchOn = PLATFORM.touch && this.input.virtualPlaying && !this.menu.visible;
+      if (touchOn !== this.touch.enabled) this.touch.show(touchOn);
+      document.body.classList.toggle('playing', !this.paused && !this.menu.visible);
       followShadow(this.w, this.renderPos.x, this.renderPos.z);
     } else {
       this.controls.update();
@@ -471,7 +513,11 @@ export class Game {
   /** Pause key: open the menu (Esc does the same, handled by the browser). Press again to resume. */
   togglePause(): void {
     if (this.mode !== 'play') return;
-    if (this.input.locked) this.input.unlock(); else this.play();
+    if (this.input.virtualPlaying) {                       // touch / controller: no pointer lock involved
+      this.input.virtualPlaying = false;
+      this.showMenu(this.race.started ? 'paused' : 'start');
+    } else if (this.input.locked) this.input.unlock();
+    else this.play();
   }
 
   /** One press of a bound action (see bindings.ts for which keys). */
@@ -490,6 +536,9 @@ export class Game {
 
   /** The hint line at the bottom left, built from the current controls. */
   private hintText(): string {
+    const k = (a: string): string => this.input.label(a);
+    if (this.input.source === 'touch') return 'Left: move · right: look · JUMP · FIRE (look down + fire = rocket jump) · SLIDE · TURN';
+    if (this.input.source === 'gamepad') return `${k('jump')} jump · ${k('slide')} slide · ${k('fire')} fire (aim down to rocket jump) · ${k('sprint')} sprint · ${k('quickTurn')} turn · ${k('pause')} menu`;
     const b = this.bindings;
     return b.describe('jump') + ' jump · ' + b.describe('sprint') + ' sprint · ' + b.describe('slide') + ' slide · ' +
       b.describe('fire') + ' fire (aim down to rocket jump) · ' + b.describe('quickTurn') + ' turn · Esc menu';

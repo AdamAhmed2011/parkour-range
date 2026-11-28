@@ -8,7 +8,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
-import { Bindings, Action, keyLabel } from './bindings';
+import { Action } from './bindings';
 import { Level, Platform, SegmentType } from './level';
 
 interface Tip {
@@ -64,7 +64,7 @@ export class Tutorial {
   /** Called with (title, text) when a tip should appear on screen. */
   onTip: (title: string, text: string) => void = () => {};
 
-  constructor(private scene: THREE.Scene, level: Level, private bindings: Bindings, private easy = false) {
+  constructor(private scene: THREE.Scene, level: Level, private label: (a: string) => string, private easy = false) {
     const seen = new Set<string>();
     const used = new Set<number>();             // one sign per platform (no overlapping signs)
     const add = (platform: Platform, kind: string, tip: Tip, fx: number, fz: number, side: number): void => {
@@ -88,7 +88,8 @@ export class Tutorial {
   /** All sign text (for the self-test). */
   get allText(): string { return this.placed.map((p) => `${p.tip.title}: ${this.text(p.tip)}`).join('\n'); }
 
-  private key = (a: Action): string => keyLabel(this.bindings.codes(a)[0]);
+  /** the control's name for the current input (keyboard key, controller button or touch button) */
+  private key = (a: Action): string => this.label(a);
   private text(tip: Tip): string { return tip.lines(this.key, this.easy).join(' '); }
 
   /** A sign on a post beside the platform's near end, turned toward the approaching player. */
