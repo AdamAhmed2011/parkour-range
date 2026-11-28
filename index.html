@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Parkour Range</title>
+</head>
+<body>
+  <!-- The 3D view goes in #app. Everything else is the HUD on top of it (see src/hud.ts and src/menu.ts). -->
+  <div id="app"></div>
+
+  <div id="status">Loading…</div>
+
+  <div id="hud">
+    <h1>Parkour Range</h1>
+    <p id="hint"></p>
+  </div>
+
+  <div id="crosshair"></div>
+  <div id="cooldown"><div id="cooldown-fill"></div></div>
+  <div id="boosts"></div>
+  <div id="wall-left" class="wallhint">&#9664; WALL</div>
+  <div id="wall-right" class="wallhint">WALL &#9654;</div>
+  <div id="speedo"></div>
+  <div id="timer"></div>
+  <div id="msg"></div>
+  <div id="tip"></div>
+  <div id="debug" class="hide"></div>
+
+  <div id="settings" class="hide" data-capture-ignore>
+    <div class="title">Settings</div>
+    <div id="sliders"></div>
+  </div>
+
+  <!-- start / pause menu (shown whenever the mouse isn't locked; the game is frozen) -->
+  <div id="menu">
+    <div class="card">
+      <div id="menu-main">
+        <h2 id="menu-title">Parkour Range</h2>
+        <p class="goal" id="menu-text"></p>
+        <button id="btn-play" class="primary">Play</button>
+        <div class="levels-title">Difficulty</div>
+        <div class="modes">
+          <button id="btn-easy" data-capture-ignore>Easy <small>— never played before?</small></button>
+          <button id="btn-hard" data-capture-ignore>Hard <small>— for experienced players</small></button>
+        </div>
+        <p class="goal small" id="mode-blurb"></p>
+        <div class="levels-title">Levels</div>
+        <div id="menu-levels"></div>
+        <p class="goal small">Reach the <b class="c-goal">green beacon</b> at the end of each level. Esc pauses.</p>
+        <div class="row-buttons">
+          <button id="btn-controls" data-capture-ignore>Change controls</button>
+          <button id="btn-menu-settings" data-capture-ignore>Settings</button>
+        </div>
+      </div>
+      <div id="menu-rebind" class="hidden">
+        <h2>Controls</h2>
+        <p class="goal">Click a box, then press a key or mouse button. <kbd>Esc</kbd> cancels, right-click a box to clear it.</p>
+        <div id="rebind-list"></div>
+        <div class="row-buttons">
+          <button id="btn-rebind-reset" data-capture-ignore>Reset to defaults</button>
+          <button id="btn-rebind-done" class="primary" data-capture-ignore>Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="buttons" data-capture-ignore>
+    <button id="btn-debug">Debug</button>
+    <button id="btn-settings">Settings</button>
+    <button id="btn-mode">Orbit view</button>
+    <button id="btn-spin" class="hidden">Auto-rotate</button>
+    <button id="btn-reset">Restart</button>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

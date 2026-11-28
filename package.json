@@ -1,0 +1,23 @@
+{
+  "name": "parkour-range",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "selftest": "node scripts/selftest.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.332",
+    "cannon-es": "0.20.0",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7"
+  }
+}

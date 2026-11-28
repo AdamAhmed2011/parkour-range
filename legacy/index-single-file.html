@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chair &amp; Table — Parkour</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1017; }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed; left: 22px; bottom: 20px;
+    font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #cfd6e4; pointer-events: none; user-select: none;
+  }
+  #hud h1 { margin: 0 0 4px; font-size: 15px; font-weight: 600; letter-spacing: .01em; color: #fff; }
+  #hud p { margin: 0; opacity: .55; font-size: 12px; }
+
+  #buttons {
+    position: fixed; right: 22px; bottom: 20px; display: flex; gap: 8px;
+    font: 12px/1 ui-sans-serif, system-ui, sans-serif;
+  }
+  #buttons button {
+    appearance: none; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06); color: #dfe6f3;
+    padding: 9px 14px; border-radius: 9px; cursor: pointer;
+    backdrop-filter: blur(8px); transition: background .15s, border-color .15s;
+  }
+  #buttons button:hover { background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.26); }
+  #buttons button.on { background: rgba(120,170,255,.22); border-color: rgba(120,170,255,.5); }
+  #buttons button.hidden { display: none; }
+
+  #status {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    font: 13px ui-sans-serif, system-ui, sans-serif; color: #8f9bb0;
+    transition: opacity .5s; pointer-events: none;
+  }
+  #status.hidden { opacity: 0; }
+
+  /* --- first person --- */
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 22px; height: 22px;
+    margin: -11px 0 0 -11px; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  #crosshair.on { opacity: 1; }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,.9);
+    box-shadow: 0 0 3px rgba(0,0,0,.9);
+  }
+  #crosshair::before { left: 50%; top: 0; width: 1.5px; height: 100%; margin-left: -.75px; }
+  #crosshair::after { top: 50%; left: 0; height: 1.5px; width: 100%; margin-top: -.75px; }
+
+  #ammo {
+    position: fixed; left: 50%; top: calc(50% + 30px); transform: translateX(-50%);
+    font: 600 13px/1 ui-monospace, "SF Mono", Consolas, monospace;
+    letter-spacing: .08em; color: rgba(255,255,255,.9);
+    text-shadow: 0 1px 4px rgba(0,0,0,.9);
+    opacity: 0; transition: opacity .2s; pointer-events: none; user-select: none;
+  }
+  #ammo.on { opacity: 1; }
+  #ammo.reloading { color: #ffb454; }
+
+  #speedo {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    font: 600 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .12em;
+    color: rgba(190,205,225,.55); opacity: 0; transition: opacity .2s;
+    pointer-events: none; user-select: none; white-space: nowrap;
+  }
+  #speedo.on { opacity: 1; }
+  #speedo b { color: #6fd3ff; font-weight: 600; }
+
+  #timer {
+    position: fixed; left: 50%; top: 18px; transform: translateX(-50%);
+    font: 600 20px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .06em;
+    color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.8);
+    opacity: 0; transition: opacity .2s; pointer-events: none; user-select: none; text-align: center;
+  }
+  #timer.on { opacity: 1; }
+  #timer small { display: block; margin-top: 5px; font-size: 11px; letter-spacing: .14em; color: rgba(220,230,245,.7); }
+  #msg {
+    position: fixed; left: 50%; top: 30%; transform: translateX(-50%);
+    font: 700 22px/1.3 ui-sans-serif, system-ui, sans-serif; letter-spacing: .18em; text-transform: uppercase;
+    color: #ffc94a; text-shadow: 0 2px 10px rgba(0,0,0,.8); text-align: center;
+    opacity: 0; transition: opacity .35s; pointer-events: none; user-select: none;
+  }
+  #msg.show { opacity: 1; }
+  #msg.finish { color: #2ee6b0; }
+
+  #settings {
+    position: fixed; top: 18px; right: 18px; width: 250px;
+    max-height: calc(100vh - 36px); overflow-y: auto;
+    padding: 14px 16px; border-radius: 12px;
+    background: rgba(18,22,31,.82); border: 1px solid rgba(255,255,255,.12);
+    font: 12px/1.7 ui-sans-serif, system-ui, sans-serif; color: #cfd6e4;
+    backdrop-filter: blur(10px); z-index: 11; pointer-events: auto;
+  }
+  #settings .title {
+    margin: 0 0 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
+    color: #8fa3c0; font-weight: 600;
+  }
+  #settings .row { margin: 7px 0; }
+  #settings .row label { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  #settings .row output { font: 11px ui-monospace, Consolas, monospace; color: #9fb4d0; min-width: 34px; text-align: right; }
+  #settings input[type="range"] { width: 100%; accent-color: #6f8fc7; }
+
+  #settings.hide { display: none; }
+
+  #debug {
+    position: fixed; left: 22px; top: 18px; max-width: 440px;
+    font: 11px/1.7 ui-monospace, "SF Mono", Consolas, monospace;
+    color: rgba(190,205,225,.75); background: rgba(10,13,20,.55);
+    border: 1px solid rgba(255,255,255,.08); border-radius: 8px;
+    padding: 8px 12px; pointer-events: none; user-select: text; z-index: 6;
+  }
+  #debug.hide { display: none; }
+
+  #paused {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    font: 600 34px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .2em;
+    color: rgba(255,255,255,.92); pointer-events: none; z-index: 9;
+    background: rgba(8,10,16,.42); backdrop-filter: blur(3px);
+    opacity: 0; transition: opacity .25s; text-transform: uppercase;
+  }
+  #paused.show { opacity: 1; }
+
+  #enter {
+    position: fixed; inset: 0; display: none; place-items: center;
+    background: radial-gradient(ellipse at center, rgba(10,13,20,.5), rgba(10,13,20,.82));
+    font: 14px/1.6 ui-sans-serif, system-ui, sans-serif; color: #dfe6f3;
+    text-align: center; cursor: pointer; z-index: 10;
+  }
+  #enter.show { display: grid; }
+  #enter .card {
+    padding: 26px 34px; border-radius: 14px;
+    border: 1px solid rgba(255,255,255,.12);
+    background: rgba(18,22,31,.72); backdrop-filter: blur(10px);
+    max-width: 480px;
+  }
+  #enter strong { display: block; font-size: 17px; margin-bottom: 10px; color: #fff; font-weight: 600; }
+  #enter span { display: block; opacity: .6; font-size: 12.5px; }
+  #enter .rows { display: grid; gap: 5px; margin-top: 12px; text-align: left; }
+  #enter kbd {
+    font: 11px ui-monospace, monospace; padding: 2px 5px; border-radius: 4px;
+    background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.14);
+  }
+</style>
+</head>
+<body>
+
+<div id="status">Loading chair-table.glb…</div>
+
+<div id="hud">
+  <h1>Parkour Range</h1>
+  <p id="hint">Drag to orbit · Scroll to zoom · Right-drag to pan</p>
+</div>
+
+<div id="crosshair"></div>
+<div id="ammo">&infin;</div>
+<div id="speedo">0.0 m/s</div>
+<div id="timer">0:00.00<small>CP 0</small></div>
+<div id="msg"></div>
+<div id="debug"></div>
+
+<div id="settings">
+  <div class="title">Settings</div>
+  <div id="sliders"></div>
+</div>
+
+<div id="paused">PAUSED</div>
+
+<div id="enter">
+  <div class="card">
+    <strong>Click to run the course</strong>
+    <div class="rows">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp;·&nbsp; <kbd>Shift</kbd> sprint &nbsp;·&nbsp; <kbd>Space</kbd> jump (double jump)</span>
+      <span><kbd>C</kbd> crouch &nbsp;— while sprinting it becomes a <b>slide</b></span>
+      <span>Hold <kbd>Shift</kbd> and jump into a wall to <b>wall-run</b>, then jump off it</span>
+      <span><kbd>LMB</kbd> or <kbd>F</kbd> fire (unlimited) &nbsp;— each shot pushes you the other way: aim down and back to fly</span>
+      <span>The last gap is too far to jump: <b>fly across it with the gun</b></span>
+      <span>Reach the <b>green beacon</b>. Falling to the ground sends you back to the last <b>gold</b> checkpoint &nbsp;·&nbsp; <kbd>T</kbd> restart run</span>
+      <span><kbd>H</kbd> toggle third-person view (see your character) &nbsp;·&nbsp; <kbd>Esc</kbd> release the cursor</span>
+    </div>
+  </div>
+</div>
+
+<div id="buttons">
+  <button id="debugBtn">Debug</button>
+  <button id="walk">Walk (FPS)</button>
+  <button id="spin" class="on">Auto-rotate</button>
+  <button id="reset">Reset view</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as CANNON from 'cannon-es';
+
+const statusEl = document.getElementById('status');
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ---------- scene ----------
+const scene = new THREE.Scene();
+// fog matches the sky so the far end of the (now longer) course fades into the sky, not to black
+scene.fog = new THREE.Fog(0x6ea8de, 50, 150);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+
+let BASE_FOV = 90;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.02, 200);
+scene.add(camera);
+
+// sky
+const skyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6ea8de), side: THREE.BackSide });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(600, 64, 32), skyMat);
+sky.scale.setScalar(600);
+scene.add(sky);
+scene.background = skyMat.color;
+
+// clouds - big soft white blobs scattered across the sky
+const cloudMat = new THREE.MeshBasicMaterial({ color: 0xf4f8ff, fog: false });
+for (let i = 0; i < 9; i++) {
+  const c = new THREE.Mesh(new THREE.SphereGeometry(9 + Math.random() * 8, 10, 7), cloudMat);
+  c.position.set(-30 + Math.random() * 60, 42 + Math.random() * 28, -30 + Math.random() * 60);
+  c.scale.set(2.6, 0.5, 2.6);
+  scene.add(c);
+}
+
+// ---------- lights ----------
+const key = new THREE.DirectionalLight(0xfff2e0, 2.5);
+// shadow frustum covers the whole (spread-out) course
+key.target.position.set(1, 0, -22);
+key.position.set(1 + 14, 24, -22 + 14);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+key.shadow.radius = 3;
+key.shadow.bias = -0.0005;
+const sc = key.shadow.camera;
+sc.left = -36; sc.right = 36; sc.top = 36; sc.bottom = -36; sc.near = 1; sc.far = 90;
+scene.add(key, key.target);
+
+const fill = new THREE.DirectionalLight(0x9fc4ff, 0.5);
+fill.position.set(-10, 8, 10);
+scene.add(fill);
+
+scene.add(new THREE.HemisphereLight(0xdfe9ff, 0x1a1f28, 0.5));
+
+// ---------- ground ----------
+const GROUND_R = 120;
+
+// procedural grid texture: one tile = 4m, with a line every 1m and a bold line every 4m,
+// plus a subtle checker so motion reads clearly in first person
+function makeGroundTexture() {
+  const S = 512, cells = 4, step = S / cells;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  for (let y = 0; y < cells; y++) {
+    for (let x = 0; x < cells; x++) {
+      g.fillStyle = (x + y) % 2 ? '#1a2029' : '#212834';
+      g.fillRect(x * step, y * step, step, step);
+    }
+  }
+  g.strokeStyle = 'rgba(150,175,210,0.22)';
+  g.lineWidth = 3;
+  for (let i = 1; i < cells; i++) {
+    g.beginPath(); g.moveTo(i * step, 0); g.lineTo(i * step, S); g.stroke();
+    g.beginPath(); g.moveTo(0, i * step); g.lineTo(S, i * step); g.stroke();
+  }
+  g.strokeStyle = 'rgba(111,211,255,0.45)';
+  g.lineWidth = 6;
+  g.strokeRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set((GROUND_R * 2) / 4, (GROUND_R * 2) / 4);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(GROUND_R, 128),
+  new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.96, metalness: 0.0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- physics world ----------
+const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
+world.broadphase = new CANNON.SAPBroadphase(world);
+world.allowSleep = true;
+world.solver.iterations = 14;
+world.defaultContactMaterial.friction = 0.6;
+world.defaultContactMaterial.restitution = 0.03;
+
+const groundBody = new CANNON.Body({ mass: 0 });
+groundBody.addShape(new CANNON.Box(new CANNON.Vec3(GROUND_R, 0.2, GROUND_R)));
+groundBody.position.set(0, -0.2, 0);
+world.addBody(groundBody);
+
+const dynamics = [];     // furniture: { mesh, body, offset, baseQuat }
+const staticBoxes = [];  // level geometry AABBs for the player controller
+
+// ---------- parkour level ----------
+const level = new THREE.Group();
+scene.add(level);
+
+const MAT = {
+  plat:   new THREE.MeshStandardMaterial({ color: 0x2b3344, roughness: 0.85, metalness: 0.08 }),
+  wall:   new THREE.MeshStandardMaterial({ color: 0x3c4459, roughness: 0.8,  metalness: 0.06 }),
+  trim:   new THREE.MeshStandardMaterial({ color: 0x0f6f8a, emissive: 0x0d5a70, emissiveIntensity: 0.9, roughness: 0.5 }),
+  goal:   new THREE.MeshStandardMaterial({ color: 0x2ee6b0, emissive: 0x2ee6b0, emissiveIntensity: 1.6, roughness: 0.35 }),
+  danger: new THREE.MeshStandardMaterial({ color: 0x8a2f2f, emissive: 0x521010, emissiveIntensity: 0.7, roughness: 0.7 }),
+};
+
+function block(x, y, z, sx, sy, sz, mat) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat || MAT.plat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  level.add(m);
+
+  const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(sx / 2, sy / 2, sz / 2)) });
+  body.position.set(x, y, z);
+  world.addBody(body);
+
+  staticBoxes.push({
+    minX: x - sx / 2, maxX: x + sx / 2,
+    minY: y - sy / 2, maxY: y + sy / 2,
+    minZ: z - sz / 2, maxZ: z + sz / 2,
+  });
+  return m;
+}
+
+// ---------- course ----------
+// The route is built by walking a cursor forward: each step places the next
+// platform a set gap beyond the last one along the current heading, so gaps
+// are exact and consistent. Gap rules used below:
+//   run jump   2.0 m gap, up to +0.6 m   (one sprint jump)
+//   climb      1.2 m gap, +1.6 m         (needs the double jump)
+//   wall run   11 m gap, -0.8 m          (too far to jump - run the wall)
+//   wall jumps 20 m between two parallel walls 2.8 m apart, -0.5 m
+//   staggered  22.5 m: 10 m right wall, then an 11.5 m left wall starting 0.5 m after it
+//   gun gap    22 m, +1.0 m              (only reachable by recoil-flying)
+MAT.cp = new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xffb020, emissiveIntensity: 1.2, roughness: 0.5 });
+
+const course = [];       // route platforms (for checkpoints / finish detection)
+const checkpoints = [];  // { pos, yaw, platform }
+
+function outline(x, top, z, sx, sz, mat) {
+  const t = 0.07, y = top + 0.011;
+  for (const [ox, oz, w, d] of [
+    [0, -sz / 2 + t / 2, sx, t], [0, sz / 2 - t / 2, sx, t],
+    [-sx / 2 + t / 2, 0, t, sz], [sx / 2 - t / 2, 0, t, sz],
+  ]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), mat);
+    m.position.set(x + ox, y, z + oz);
+    level.add(m);
+  }
+}
+
+// low platforms are solid pillars from the ground, higher ones are 0.5 m slabs
+function platform(x, top, z, sx, sz, opts = {}) {
+  const pillar = top <= 1.1;
+  const sy = pillar ? top : 0.5;
+  block(x, top - sy / 2, z, sx, sy, sz);
+  outline(x, top, z, sx, sz, opts.finish ? MAT.goal : opts.cp ? MAT.cp : MAT.trim);
+  const p = {
+    x, z, top, finish: !!opts.finish, cp: -1,
+    minX: x - sx / 2, maxX: x + sx / 2, minZ: z - sz / 2, maxZ: z + sz / 2,
+  };
+  if (opts.cp) { p.cp = checkpoints.length; checkpoints.push({ pos: new THREE.Vector3(x, top, z), yaw: 0, platform: p }); }
+  course.push(p);
+  return p;
+}
+
+// cursor: centre/top of the last platform, heading (fx,fz), half-depth along
+// the heading (hf) and half-width across it (hr)
+const C = { x: 4, z: -3, top: 0.35, fx: 0, fz: -1, hf: 2.5, hr: 3 };
+const alongX = () => Math.abs(C.fx) > 0.5;
+
+function place(gap, rise, w, d, opts = {}) {
+  const rx = -C.fz, rz = C.fx;              // right of heading
+  const along = C.hf + gap + d / 2;
+  const shift = opts.shift || 0;
+  const x = C.x + C.fx * along + rx * shift;
+  const z = C.z + C.fz * along + rz * shift;
+  const top = C.top + rise;
+  const p = platform(x, top, z, alongX() ? d : w, alongX() ? w : d, opts);
+  Object.assign(C, { x, z, top, hf: d / 2, hr: w / 2 });
+  return p;
+}
+
+function turn(dir) {                         // -1 = left, +1 = right
+  const rx = -C.fz, rz = C.fx;
+  C.fx = rx * dir; C.fz = rz * dir;
+  [C.hf, C.hr] = [C.hr, C.hf];
+}
+
+// low "vent" bars across the current platform: slide or crouch under
+// low "vent" bars across the current platform, at the given distances (m) from its near edge
+function slideBars(positions) {
+  for (const pos of positions) {
+    const a = -C.hf + pos;
+    block(C.x + C.fx * a, C.top + 1.18, C.z + C.fz * a,
+      alongX() ? 0.4 : C.hr * 2, 0.16, alongX() ? C.hr * 2 : 0.4, MAT.danger);
+  }
+}
+
+// wall-run gap: tall wall(s) beside the gap (side -1 left, +1 right), then the exit
+function wallRun(sides, gap, rise, w, d, opts = {}) {
+  const rx = -C.fz, rz = C.fx;
+  const lat = 2.75;                          // wall centre; inner face 2.6 m from the route line
+  const from = C.hf - 0.6, to = C.hf + gap;  // wall ends where the exit platform begins
+  const mid = (from + to) / 2, len = to - from;
+  const h = C.top + 3.6;
+  for (const side of sides) {
+    block(C.x + C.fx * mid + rx * side * lat, h / 2, C.z + C.fz * mid + rz * side * lat,
+      alongX() ? len : 0.3, h, alongX() ? 0.3 : len, MAT.wall);
+  }
+  return place(gap, rise, w, d, opts);
+}
+
+// parallel wall segments over a gap, each [side, from, to] in metres from the
+// start of the gap. Staggered segments on opposite sides force a wall-to-wall jump.
+function wallSeries(gap, rise, w, d, width, segments, opts = {}) {
+  const rx = -C.fz, rz = C.fx;
+  const lat = width / 2 + 0.15;              // inner faces are `width` apart
+  const h = C.top + 4.0;
+  for (const [side, a, b] of segments) {
+    const from = C.hf + a, to = C.hf + b;
+    const mid = (from + to) / 2, len = to - from;
+    block(C.x + C.fx * mid + rx * side * lat, h / 2, C.z + C.fz * mid + rz * side * lat,
+      alongX() ? len : 0.3, h, alongX() ? 0.3 : len, MAT.wall);
+  }
+  return place(gap, rise, w, d, opts);
+}
+
+// two long parallel walls over a gap: run one, jump to the other, repeat
+function wallZigzag(gap, rise, w, d, width, opts = {}) {
+  const rx = -C.fz, rz = C.fx;
+  const lat = width / 2 + 0.15;              // inner faces are `width` apart
+  const from = C.hf, to = C.hf + gap;        // walls span exactly the gap
+  const mid = (from + to) / 2, len = to - from;
+  const h = C.top + 4.0;
+  for (const side of [-1, +1]) {
+    block(C.x + C.fx * mid + rx * side * lat, h / 2, C.z + C.fz * mid + rz * side * lat,
+      alongX() ? len : 0.3, h, alongX() ? 0.3 : len, MAT.wall);
+  }
+  return place(gap, rise, w, d, opts);
+}
+
+// --- leg 1 (heading -Z): warm-up, vents, first wall run, staggered walls ---
+platform(C.x, C.top, C.z, 6, 5, { cp: true });       // start pad (walk up onto it)
+place(2.0, 0.6, 5, 5);                                // run jump
+place(2.0, 0.5, 4, 20); slideBars([9.5, 13, 16.5]);   // vents: 9.5 m run-up, then 3 bars to crouch/slide under
+place(2.0, 0.5, 4, 4, { cp: true });                  // CP 1
+wallRun([+1], 11, -0.8, 4, 4, { shift: 1.0 });        // wall run on the RIGHT
+place(1.2, 2.0, 4, 4, { cp: true });                  // CP 2: double-jump up to the staggered walls
+wallSeries(22.5, -2.6, 4, 4, 2.8, [                   // two long parallel walls, one after the other:
+  [+1, 0, 10],                                        //   run the RIGHT wall to its very end...
+  [-1, 10.5, 22],                                     //   ...it stops 0.5 m before the LEFT wall starts, so jump
+], { shift: -1.0 });                                  //   across late; ride the left wall to its end and drop
+                                                      //   (or wall-jump) onto the platform just past it
+
+// --- leg 2 (heading -X): climb, stepping stones, wall-jump series ---
+turn(-1);
+place(2.0, 0.5, 3, 3);
+place(1.2, 1.6, 4, 4, { cp: true });                  // CP 3: double-jump climb
+place(2.0, 0.3, 2, 2);                                // stepping stones (zig-zag)
+place(2.0, 0.3, 2, 2, { shift: 0.8 });
+place(2.0, 0.3, 2, 2, { shift: -0.8 });
+place(2.0, 0.4, 4, 4, { cp: true });                  // CP 4
+wallZigzag(20, -0.5, 4, 4, 2.8);                      // two parallel walls: wall-jump back and forth
+
+// --- leg 3 (heading +Z, back toward the start): beam, last wall run, finish ---
+turn(-1);
+place(2.0, 0.0, 0.6, 6);                              // balance beam
+place(2.0, 0.5, 4, 4, { cp: true });                  // CP 5
+wallRun([+1], 11, -0.8, 4, 4, { shift: 1.0 });        // wall run on the RIGHT
+place(1.2, 1.6, 6, 6, { cp: true });                  // CP 6: double-jump climb to the launch pad
+const finishPad = place(22, 1.0, 7, 7, { finish: true }); // 22 m gap: fly across with the gun
+
+const beacon = block(finishPad.x, finishPad.top + 1.0, finishPad.z, 0.35, 2.0, 0.35, MAT.goal);
+const beaconLight = new THREE.PointLight(0x2ee6b0, 6, 12, 2);
+beaconLight.position.set(finishPad.x, finishPad.top + 1.0, finishPad.z + 0.6);
+scene.add(beaconLight);
+
+// each checkpoint faces the next platform on the route
+for (const cp of checkpoints) {
+  const next = course[course.indexOf(cp.platform) + 1];
+  if (next) cp.yaw = Math.atan2(-(next.x - cp.pos.x), -(next.z - cp.pos.z));
+}
+
+// --- practice wall (long, single), inside the loop near the start ---
+block(-6.0, 2.2, -10.0, 0.30, 4.4, 10.0, MAT.wall);
+
+// fit the sun's shadow box and the overview camera to the whole course
+const courseBox = new THREE.Box3().setFromObject(level);
+const courseCentre = courseBox.getCenter(new THREE.Vector3());
+const courseRadius = courseBox.getSize(new THREE.Vector3()).length() / 2;
+key.target.position.set(courseCentre.x, 0, courseCentre.z);
+key.position.set(courseCentre.x + 14, 30, courseCentre.z + 14);
+sc.left = sc.bottom = -(courseRadius + 4);
+sc.right = sc.top = courseRadius + 4;
+sc.far = 120;
+sc.updateProjectionMatrix();
+
+// ---------- camera rigs ----------
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 1.4;
+controls.maxDistance = 90;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.autoRotateSpeed = 0.9;
+
+const fp = new PointerLockControls(camera, renderer.domElement);
+// keep mouse-look just short of straight up/down (avoids the gimbal flip that tilted the camera)
+fp.minPolarAngle = 0.06;
+fp.maxPolarAngle = Math.PI - 0.06;
+
+const HOME = {
+  pos: new THREE.Vector3(courseCentre.x + 26, 30, courseCentre.z + 40),
+  target: new THREE.Vector3(courseCentre.x, 2, courseCentre.z),
+};
+function resetView() {
+  camera.position.copy(HOME.pos);
+  camera.lookAt(HOME.target);
+  controls.target.copy(HOME.target);
+  controls.update();
+}
+resetView();
+
+// ---------- the gun ----------
+const GUN_REST = new THREE.Vector3(0.21, -0.17, -0.52);
+
+const gun = new THREE.Group();
+gun.position.copy(GUN_REST);
+gun.rotation.set(0.015, 0.06, 0.0);
+gun.scale.setScalar(0.9);
+
+const matMetal  = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.42, metalness: 0.85 });
+const matSlide  = new THREE.MeshStandardMaterial({ color: 0x3d444e, roughness: 0.35, metalness: 0.9 });
+const matGrip   = new THREE.MeshStandardMaterial({ color: 0x171a1f, roughness: 0.85, metalness: 0.1 });
+const matAccent = new THREE.MeshStandardMaterial({ color: 0xd8641e, roughness: 0.5, metalness: 0.3 });
+
+function part(parent, size, pos, mat, rot) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+  m.position.set(...pos);
+  if (rot) m.rotation.set(...rot);
+  m.castShadow = true;
+  parent.add(m);
+  return m;
+}
+
+part(gun, [0.052, 0.052, 0.26], [0, 0.012, -0.055], matSlide);
+part(gun, [0.048, 0.038, 0.20], [0, -0.028, -0.035], matMetal);
+part(gun, [0.026, 0.026, 0.05], [0, 0.012, -0.20], matMetal);
+part(gun, [0.046, 0.125, 0.062], [0, -0.098, 0.052], matGrip, [0.30, 0, 0]);
+part(gun, [0.038, 0.012, 0.075], [0, -0.055, 0.004], matGrip);
+part(gun, [0.044, 0.012, 0.014], [0, 0.042, 0.052], matMetal);
+part(gun, [0.008, 0.012, 0.012], [0, 0.042, -0.175], matAccent);
+part(gun, [0.040, 0.016, 0.050], [0, -0.158, 0.062], matAccent, [0.30, 0, 0]);
+part(gun, [0.040, 0.020, 0.030], [0, 0.012, -0.225], matAccent);
+
+const muzzle = new THREE.Object3D();
+muzzle.position.set(0, 0.012, -0.245);
+gun.add(muzzle);
+
+const flash = new THREE.Mesh(
+  new THREE.SphereGeometry(0.06, 10, 8),
+  new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+flash.scale.set(1, 1, 2.6);
+flash.position.copy(muzzle.position);
+flash.visible = false;
+gun.add(flash);
+
+const flashLight = new THREE.PointLight(0xffb060, 0, 8, 2);
+flashLight.position.copy(muzzle.position);
+gun.add(flashLight);
+
+gun.visible = false;
+camera.add(gun);
+
+// ---------- player character (capsule body + legs, procedural animation) ----------
+// avatar   : at the player's feet, turned to the view yaw, scaled for crouch
+// avatarRig: tilt / squash / bounce live here (pivot at the feet)
+// In first person the camera sits inside the torso (inside faces are culled),
+// so you see your legs (and a hip piece) when you look down, plus your shadow.
+// Press H for a third-person view.
+const AVATAR_H = 1.78;
+const HIP_Y = 0.86;
+const avatarMat = new THREE.MeshStandardMaterial({ color: 0xff8a3d, roughness: 0.55, metalness: 0.05 });
+const legMat = new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.7, metalness: 0.05 });
+
+const avatar = new THREE.Group();
+avatar.rotation.order = 'YXZ';
+const avatarRig = new THREE.Group();
+avatarRig.rotation.order = 'YXZ';
+avatar.add(avatarRig);
+
+const TORSO_R = 0.29, TORSO_BOTTOM = 0.74;
+const avatarBody = new THREE.Mesh(
+  new THREE.CapsuleGeometry(TORSO_R, AVATAR_H - TORSO_BOTTOM - TORSO_R * 2, 8, 20),
+  avatarMat
+);
+avatarBody.position.y = (AVATAR_H + TORSO_BOTTOM) / 2;
+avatarBody.castShadow = true;
+avatarBody.receiveShadow = true;
+avatarRig.add(avatarBody);
+
+// legs pivot at the hip so they can swing
+const LEG_R = 0.095;
+function makeLeg(x) {
+  const pivot = new THREE.Group();
+  pivot.position.set(x, HIP_Y, 0);
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(LEG_R, HIP_Y - LEG_R * 2, 6, 12), legMat);
+  m.position.y = -HIP_Y / 2;
+  m.castShadow = true;
+  m.receiveShadow = true;
+  pivot.add(m);
+  avatarRig.add(pivot);
+  return pivot;
+}
+const legL = makeLeg(-0.13);
+const legR = makeLeg(0.13);
+
+// visor shows which way you face (third person / orbit only)
+const avatarVisor = new THREE.Mesh(
+  new THREE.BoxGeometry(0.34, 0.12, 0.12),
+  new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.25, metalness: 0.6, emissive: 0x6fd3ff, emissiveIntensity: 0.35 })
+);
+avatarVisor.position.set(0, 1.55, -0.25);
+avatarVisor.castShadow = true;
+avatarRig.add(avatarVisor);
+
+// first-person hip piece: below the eye and slightly behind it, so looking
+// down shows your body without it ever clipping the camera
+const fpBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.2, 8, 16), avatarMat);
+fpBody.position.set(0, 0.9, 0.1);
+fpBody.receiveShadow = true;
+fpBody.visible = false;
+avatarRig.add(fpBody);
+
+scene.add(avatar);
+let thirdPerson = false;
+
+const anim = { stride: 0, yaw: 0, legL: 0, legR: 0, lean: 0, roll: 0, bounce: 0 };
+const yawE = new THREE.Euler(0, 0, 0, 'YXZ');
+const approach = (cur, target, rate, dt) => cur + (target - cur) * Math.min(1, dt * rate);
+
+function updateAvatar(dt) {
+  const p = player;
+  const hs = Math.hypot(p.vel.x, p.vel.z);
+  const ratio = Math.min(1, hs / PLAYER.sprint);
+
+  // facing: the camera's yaw (stable even when looking straight up/down)
+  yawE.setFromQuaternion(camera.quaternion, 'YXZ');
+  let dy = yawE.y - anim.yaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  anim.yaw += dy * Math.min(1, dt * 25);
+
+  // leg pose by state
+  let tl = 0, tr = 0, legRate = 14;
+  if (p.sliding) {
+    tl = 1.35; tr = 1.1;                                   // feet first
+  } else if (wall.active) {
+    anim.stride += dt * PLAYER.sprint * 2.4;               // fast running steps on the wall
+    const sw = Math.sin(anim.stride) * 0.85;
+    tl = sw; tr = -sw; legRate = 30;
+  } else if (!p.grounded) {
+    tl = 0.65; tr = -0.3;                                  // tucked jump pose
+    legRate = 10;
+  } else if (hs > 0.3) {
+    anim.stride += dt * hs * 2.2;                          // ~one step per 1.4 m
+    const sw = Math.sin(anim.stride) * (0.25 + 0.5 * ratio);
+    tl = sw; tr = -sw; legRate = 30;
+  }
+  anim.legL = approach(anim.legL, tl, legRate, dt);
+  anim.legR = approach(anim.legR, tr, legRate, dt);
+  legL.rotation.x = anim.legL;
+  legR.rotation.x = anim.legR;
+
+  // body motion (tilts only in third person: in first person the camera is
+  // inside the torso, and tilting it would swing the torso into view)
+  const tilt = thirdPerson ? 1 : 0;
+  const leanTarget = p.sliding ? 0.35                      // lean back into a slide
+    : (p.grounded && hs > 0.3 ? -0.14 * ratio : 0);        // lean forward when running
+  anim.lean = approach(anim.lean, leanTarget * tilt, 10, dt);
+  anim.roll = approach(anim.roll, wall.roll * 1.6 * tilt, 14, dt);   // tilt with the wall run
+  const bounceT = p.grounded && hs > 0.3 && !p.sliding ? Math.abs(Math.sin(anim.stride)) * 0.05 * ratio : 0;
+  anim.bounce = approach(anim.bounce, bounceT, 30, dt);
+
+  // tall enough that the eye is always inside the torso
+  const bodyH = Math.max(p.height, p.eye + 0.12);
+  avatar.position.set(p.pos.x, p.pos.y, p.pos.z);
+  avatar.scale.set(1, bodyH / AVATAR_H, 1);
+  avatar.rotation.set(0, anim.yaw, 0);
+  avatarRig.rotation.set(anim.lean, 0, anim.roll);
+  avatarRig.position.y = anim.bounce * tilt;
+
+  // squash on landing, stretch while rising
+  const squash = Math.min(1, p.landOffset / 0.18);
+  const stretch = !p.grounded && !wall.active && p.vel.y > 2 ? 0.05 : 0;
+  avatarRig.scale.set(1 + 0.1 * squash - stretch * 0.5, 1 - 0.13 * squash + stretch, 1 + 0.1 * squash - stretch * 0.5);
+
+  avatarVisor.visible = thirdPerson;
+  fpBody.visible = !thirdPerson;
+}
+
+// ---------- player ----------
+const PLAYER = {
+  radius: 0.30,
+  height: 1.78,
+  heightCrouch: 1.00,
+  eyeStand: 1.62,
+  eyeCrouch: 1.02,
+  eyeSlide: 0.86,
+  walk: 4.6,
+  sprint: 8.0,
+  crouch: 2.0,
+  accelGround: 1400,
+  accelAir: 22,          // air steering (m/s²): turn / brake mid-air, can't gain speed
+  decelGround: 75,
+  gravity: 22,           // base gravity (used by the wall run)
+  gravityUp: 20,         // while rising: a little floatier
+  gravityDown: 31,       // while falling: heavier, so landings feel committed
+  maxFall: 26,           // terminal velocity
+  jump: 7.4,             // ~1.37 m jump with gravityUp
+  airJump: 6.6,          // double jump also redirects you toward your input
+  stepUp: 0.36,
+  maxHoriz: 14,
+  slideBoost: 1.22,
+  slideDrag: 2.6,
+  slideTime: 0.85,
+};
+
+const player = {
+  pos: new THREE.Vector3(0, 0, 3.1),
+  vel: new THREE.Vector3(),
+  grounded: false,
+  coyote: 0,
+  jumpBuf: 0,
+  jumps: 1,
+  eye: PLAYER.eyeStand,
+  crouching: false,
+  sliding: false,
+  slideTimer: 0,
+  height: PLAYER.height,
+  landDip: 0,       // how far the camera should dip from the last landing
+  landOffset: 0,    // current (smoothed) camera dip
+};
+
+const SPAWN = new THREE.Vector3(0, 0, 3.1);
+
+const keys = Object.create(null);
+let mode = 'orbit';
+let bob = 0;
+let fovKick = 0;
+
+// wall run state
+const wall = {
+  active: false,
+  side: 0,                       // -1 left, +1 right
+  normal: new THREE.Vector3(),
+  time: 0,
+  cooldown: 0,
+  maxTime: 2.0,                  // gravity usually ends the run before this
+  // run speed along the wall = PLAYER.sprint (read live, so the slider affects it)
+  gravityScale: 0.3,             // fraction of normal gravity while on the wall
+  maxFall: 4.5,                  // terminal slide-down speed while on the wall
+  attachLift: 1.5,               // small upward pop when you catch the wall
+  jumpUp: 5.0,                   // dismount: vertical
+  jumpOut: 4.5,                  // dismount: push away from the wall
+  airLockTime: 0.35,             // after a wall jump, air steering is off this long so the push carries you to the opposite wall
+  airLock: 0,
+  maxRoll: 0.17,                 // camera lean (rad), away from the wall
+  roll: 0,
+};
+
+// ---------- ballistics ----------
+const BULLET = {
+  mass: 0.05,
+  speed: 70,
+  radius: 0.042,
+  punch: 16.0,
+  bulletPower: 1.5,
+  life: 3.0,
+};
+const FIRE_RATE = 0.10;
+const MAG_SIZE = 30;
+const RELOAD_TIME = 1.3;
+let RECOIL = 8.5;
+const RECOIL_LIFT = 0.7;
+
+let ammo = MAG_SIZE;
+let cooldown = 0;
+let reloading = 0;
+let firing = false;
+let recoil = 0;
+let flashTime = 0;
+let viewKick = 0;
+
+const bullets = [];
+const effects = [];
+
+const bulletGeo = new THREE.SphereGeometry(BULLET.radius, 12, 8);
+const bulletMat = new THREE.MeshStandardMaterial({
+  color: 0x2a1a08, emissive: 0xffb347, emissiveIntensity: 4.5, roughness: 0.4, metalness: 0.6,
+});
+const flashGeo = new THREE.SphereGeometry(0.06, 8, 6);
+
+// ---------- audio ----------
+let actx = null, noiseBuf = null;
+function ensureAudio() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const len = Math.floor(actx.sampleRate * 0.12);
+    noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+  } catch { actx = null; }
+}
+function playShot() {
+  ensureAudio();
+  if (!actx || !noiseBuf) return;
+  const t = actx.currentTime;
+  const src = actx.createBufferSource();
+  src.buffer = noiseBuf;
+  const lp = actx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(3600, t);
+  lp.frequency.exponentialRampToValueAtTime(380, t + 0.11);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.42, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+  src.connect(lp).connect(g).connect(actx.destination);
+  src.start();
+  const osc = actx.createOscillator();
+  const og = actx.createGain();
+  osc.frequency.setValueAtTime(120, t);
+  osc.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+  og.gain.setValueAtTime(0.3, t);
+  og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+  osc.connect(og).connect(actx.destination);
+  osc.start(); osc.stop(t + 0.11);
+}
+function playImpact() {
+  ensureAudio();
+  if (!actx || !noiseBuf) return;
+  const t = actx.currentTime;
+  const src = actx.createBufferSource();
+  src.buffer = noiseBuf;
+  const bp = actx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1400;
+  bp.Q.value = 1.2;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.12, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+  src.connect(bp).connect(g).connect(actx.destination);
+  src.start();
+}
+
+// ---------- firing ----------
+const raycaster = new CANNON.RaycastResult();
+const fromV = new CANNON.Vec3();
+const toV = new CANNON.Vec3();
+const dir3 = new THREE.Vector3();
+const origin3 = new THREE.Vector3();
+
+function spawnImpact(point, normal, big) {
+  const m = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({
+    color: 0xffd08a, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  m.position.copy(point);
+  if (normal) m.position.addScaledVector(normal, 0.01);
+  m.scale.setScalar(big ? 1.4 : 0.7);
+  scene.add(m);
+  effects.push({ mesh: m, life: 0, max: big ? 0.3 : 0.22, big: !!big });
+}
+
+const kickE = new THREE.Euler(0, 0, 0, 'YXZ');
+function fire() {
+  // unlimited ammo, no reload: the gun works whenever you're playing
+  if (mode !== 'walk' || !fp.isLocked || cooldown > 0) return;
+
+  cooldown = FIRE_RATE;
+  recoil = 1;
+  fovKick = Math.max(fovKick, 0.6);                     // was 1.8 every shot: constant FOV pumping
+  flashTime = 0.06;
+  flash.visible = true;
+  flashLight.intensity = 14;
+  playShot();
+
+  camera.getWorldDirection(dir3);
+  muzzle.getWorldPosition(origin3);
+
+  const mesh = new THREE.Mesh(bulletGeo, bulletMat);
+  mesh.position.copy(origin3);
+  mesh.castShadow = true;
+  scene.add(mesh);
+
+  bullets.push({
+    mesh,
+    pos: origin3.clone(),
+    vel: dir3.clone().multiplyScalar(BULLET.speed),
+    life: 0,
+  });
+
+  player.vel.x -= dir3.x * RECOIL;
+  player.vel.z -= dir3.z * RECOIL;
+  player.vel.y -= dir3.y * RECOIL - RECOIL_LIFT;
+  player.vel.y = Math.min(player.vel.y, 18);           // cap launch speed (was unbounded)
+  if (player.vel.y > 0 && player.grounded) player.grounded = false;
+
+  // small upward kick, clamped so looking straight up can't flip the view
+  kickE.setFromQuaternion(camera.quaternion, 'YXZ');
+  kickE.x = Math.min(kickE.x + 0.004, PITCH_LIMIT);      // gentle kick (was 0.011/shot = fights you when aiming down to fly)
+  camera.quaternion.setFromEuler(kickE);
+  viewKick = 1;
+
+  updateAmmo();
+}
+
+function updateBullets(dt) {
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.life += dt;
+
+    const prev = b.pos.clone();
+    b.vel.y += -9.82 * dt;
+    b.pos.addScaledVector(b.vel, dt);
+
+    fromV.set(prev.x, prev.y, prev.z);
+    toV.set(b.pos.x, b.pos.y, b.pos.z);
+    raycaster.reset();
+    const hit = world.raycastClosest(fromV, toV, { skipBackfaces: true }, raycaster);
+
+    let remove = false;
+
+    if (hit) {
+      const p = raycaster.hitPointWorld;
+      const body = raycaster.body;
+      const point = new THREE.Vector3(p.x, p.y, p.z);
+      const n = raycaster.hitNormalWorld;
+
+      spawnImpact(point, new THREE.Vector3(n.x, n.y, n.z), body && body.mass > 0);
+      playImpact();
+
+      if (body && body.mass > 0) {
+        body.wakeUp();
+        const imp = new CANNON.Vec3(
+          b.vel.x / BULLET.speed, b.vel.y / BULLET.speed, b.vel.z / BULLET.speed
+        );
+        imp.scale(BULLET.mass * BULLET.speed * BULLET.punch * BULLET.bulletPower, imp);
+        const rel = raycaster.hitPointWorld.vsub(body.position);
+        body.applyImpulse(imp, rel);
+      }
+      remove = true;
+    } else if (b.pos.y <= BULLET.radius) {
+      spawnImpact(b.pos.clone().setY(0.01), null, false);
+      playImpact();
+      remove = true;
+    } else if (b.life > BULLET.life) {
+      remove = true;
+    }
+
+    if (remove) {
+      scene.remove(b.mesh);
+      bullets.splice(i, 1);
+    } else {
+      b.mesh.position.copy(b.pos);
+    }
+  }
+}
+
+function updateEffects(dt) {
+  for (let i = effects.length - 1; i >= 0; i--) {
+    const e = effects[i];
+    e.life += dt;
+    const t = e.life / e.max;
+    if (t >= 1) {
+      scene.remove(e.mesh);
+      e.mesh.material.dispose();
+      effects.splice(i, 1);
+    } else {
+      e.mesh.scale.setScalar((e.big ? 1.4 : 0.7) + t * (e.big ? 3.4 : 2.2));
+      e.mesh.material.opacity = 0.95 * (1 - t);
+    }
+  }
+}
+
+function reload() { /* unlimited ammo: nothing to reload */ }
+
+// ---------- hud ----------
+const ammoEl = document.getElementById('ammo');
+const speedoEl = document.getElementById('speedo');
+const pausedEl = document.getElementById('paused');
+const debugEl = document.getElementById('debug');
+let paused = false;
+let debugOn = true;
+
+// ---------- settings panel ----------
+const settingsEl = document.getElementById('settings');
+const slidersEl = document.getElementById('sliders');
+settingsEl.classList.add('hide');
+
+// gravity scale: player gravities and the furniture physics together
+let gravityScale = 1;
+const GRAV_BASE = { g: PLAYER.gravity, up: PLAYER.gravityUp, down: PLAYER.gravityDown };
+function setGravityScale(x) {
+  gravityScale = x;
+  PLAYER.gravity = GRAV_BASE.g * x;
+  PLAYER.gravityUp = GRAV_BASE.up * x;
+  PLAYER.gravityDown = GRAV_BASE.down * x;
+  world.gravity.set(0, -9.82 * x, 0);
+  for (const d of dynamics) d.body.wakeUp();
+}
+const fmtSlider = (v) => (Math.abs(v) < 10 ? v.toFixed(1) : String(Math.round(v)));
+
+const SLIDERS = [
+  { id: 'walk',      label: 'Walk speed',    min: 1,   max: 8,   val: () => PLAYER.walk,      set: (x) => { PLAYER.walk = x; } },
+  { id: 'sprint',    label: 'Sprint speed',  min: 2,   max: 12,   val: () => PLAYER.sprint,    set: (x) => { PLAYER.sprint = x; } },
+  { id: 'jump',      label: 'Jump power',    min: 4,   max: 12,  val: () => PLAYER.jump,      set: (x) => { PLAYER.jump = x; } },
+  { id: 'gravity',   label: 'Gravity scale', min: 0.3, max: 2,   val: () => gravityScale,      set: (x) => setGravityScale(x) },
+  { id: 'recoil',    label: 'Gun recoil',    min: 2,   max: 12,  val: () => RECOIL,             set: (x) => { RECOIL = x; } },
+  { id: 'bulletspeed', label: 'Bullet speed', min: 30, max: 120, val: () => BULLET.speed,    set: (x) => { BULLET.speed = x; } },
+  { id: 'bulletpower', label: 'Bullet power', min: 0.5, max: 4,  val: () => BULLET.bulletPower, set: (x) => { BULLET.bulletPower = x; } },
+  { id: 'fov',       label: 'Base FOV',      min: 50,  max: 120, val: () => BASE_FOV,          set: (x) => { BASE_FOV = x; camera.fov = x; camera.updateProjectionMatrix(); } },
+  { id: 'accel',     label: 'Ground accel',  min: 100, max: 2000, val: () => PLAYER.accelGround, set: (x) => { PLAYER.accelGround = x; } },
+];
+
+for (const s of SLIDERS) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  const label = document.createElement('label');
+  label.textContent = s.label;
+  const output = document.createElement('output');
+  output.textContent = fmtSlider(s.val());
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = String(s.min);
+  input.max = String(s.max);
+  input.step = '0.1';
+  input.value = String(s.val());
+  input.addEventListener('input', (e) => {
+    const x = parseFloat(e.target.value);
+    s.set(x);
+    output.textContent = fmtSlider(x);
+  });
+  label.appendChild(input);
+  label.appendChild(output);
+  row.appendChild(label);
+  slidersEl.appendChild(row);
+}
+
+function updateAmmo() {
+  ammoEl.textContent = '∞';
+  ammoEl.classList.remove('reloading');
+}
+
+// ---------- input ----------
+function togglePause() {
+  paused = !paused;
+  pausedEl.classList.toggle('show', paused);
+  enterEl.classList.remove('show');
+  if (paused) { if (fp.isLocked) fp.unlock(); firing = false; }
+  else if (!fp.isLocked) fp.lock();
+}
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') e.preventDefault();
+  keys[e.code] = true;
+  if (e.repeat) return;
+
+  if (e.code === 'KeyV') toggleMode();
+  if (e.code === 'KeyR') { if (mode === 'walk') reload(); else resetView(); }
+  if ((e.code === 'KeyQ' || e.code === 'KeyP') && mode === 'walk') togglePause();
+  if (e.code === 'KeyU') toggleSettings();
+  if (e.code === 'KeyH' && mode === 'walk') { thirdPerson = !thirdPerson; gun.visible = !thirdPerson; }
+  if (e.code === 'KeyT' && mode === 'walk') restartRun();
+
+  if (e.code === 'KeyF' && mode === 'walk' && fp.isLocked) firing = true;
+  if (e.code === 'KeyC' && mode === 'walk') player.crouching = true;
+  if (e.code === 'Space' && mode === 'walk') player.jumpBuf = 0.15;
+  if (e.code === 'Space' && mode === 'orbit') spinBtn.click();
+});
+addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if (e.code === 'KeyF') firing = false;
+  if (e.code === 'KeyC') {
+    player.crouching = false;
+    if (player.sliding) endSlide();
+  }
+});
+addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  firing = false;
+  player.crouching = false;
+});
+
+addEventListener('mousedown', (e) => {
+  if (mode === 'walk' && fp.isLocked && e.button === 0) firing = true;
+});
+addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; });
+
+function toggleMode() { setMode(mode === 'orbit' ? 'walk' : 'orbit'); }
+function toggleSettings() { settingsEl.classList.toggle('hide', !settingsEl.classList.contains('hide')); }
+
+const enterEl = document.getElementById('enter');
+const crosshair = document.getElementById('crosshair');
+const walkBtn = document.getElementById('walk');
+const spinBtn = document.getElementById('spin');
+const hintEl = document.getElementById('hint');
+
+function setMode(next) {
+  mode = next;
+  if (mode === 'walk') {
+    controls.enabled = false;
+    controls.autoRotate = false;
+    spinBtn.classList.add('hidden');
+    spinBtn.classList.remove('on');
+
+    player.pos.copy(SPAWN);
+    player.vel.set(0, 0, 0);
+    player.grounded = false;
+    player.jumps = 1;
+    player.eye = PLAYER.eyeStand;
+    player.crouching = false;
+    player.sliding = false;
+    player.slideTimer = 0;
+    player.height = PLAYER.height;
+    wall.active = false;
+    wall.cooldown = 0;
+    wall.roll = 0;
+    appliedRoll = 0;
+    camera.position.set(SPAWN.x, PLAYER.eyeStand, SPAWN.z);
+    camera.lookAt(4, 0.8, -6);
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
+
+    gun.visible = !thirdPerson;
+    crosshair.classList.add('on');
+    ammoEl.classList.add('on');
+    speedoEl.classList.add('on');
+    timerEl.classList.add('on');
+    run.cp = 0; run.started = false; run.finished = false; run.t = 0; run.lastOn = -1;
+    updateAmmo();
+    walkBtn.textContent = 'Exit walk';
+    walkBtn.classList.add('on');
+    hintEl.textContent = 'WASD move · Shift sprint · Space jump · C slide · walls = wall-run · H third person';
+    enterEl.classList.add('show');
+  } else {
+    if (fp.isLocked) fp.unlock();
+    firing = false;
+    player.crouching = false;
+    player.sliding = false;
+    wall.active = false;
+    applyRoll(0);
+    enterEl.classList.remove('show');
+    crosshair.classList.remove('on');
+    ammoEl.classList.remove('on');
+    speedoEl.classList.remove('on');
+    timerEl.classList.remove('on');
+    msgEl.classList.remove('show');
+    gun.visible = false;
+    avatarVisor.visible = true;
+    fpBody.visible = false;
+    camera.fov = BASE_FOV;
+    camera.updateProjectionMatrix();
+    controls.enabled = true;
+    spinBtn.classList.remove('hidden');
+    walkBtn.textContent = 'Walk (FPS)';
+    walkBtn.classList.remove('on');
+    hintEl.textContent = 'Drag to orbit · Scroll to zoom · Right-drag to pan';
+    resetView();
+  }
+}
+
+enterEl.addEventListener('click', () => { ensureAudio(); fp.lock(); });
+walkBtn.addEventListener('click', () => setMode(mode === 'walk' ? 'orbit' : 'walk'));
+fp.addEventListener('lock', () => enterEl.classList.remove('show'));
+fp.addEventListener('unlock', () => { if (mode === 'walk' && !paused) enterEl.classList.add('show'); firing = false; });
+
+
+// ---------- collision helpers ----------
+const boxTmp = new THREE.Box3();
+const boxes = [];
+
+function refreshBoxes() {
+  boxes.length = 0;
+  for (const b of staticBoxes) boxes.push(b);
+  for (const d of dynamics) {
+    boxTmp.setFromObject(d.mesh);
+    boxes.push({
+      minX: boxTmp.min.x, maxX: boxTmp.max.x,
+      minY: boxTmp.min.y, maxY: boxTmp.max.y,
+      minZ: boxTmp.min.z, maxZ: boxTmp.max.z,
+    });
+  }
+}
+
+function overlapsXZ(b, p, r) {
+  return p.x > b.minX - r && p.x < b.maxX + r && p.z > b.minZ - r && p.z < b.maxZ + r;
+}
+
+function resolveHorizontal() {
+  const p = player.pos;
+  const r = PLAYER.radius;
+  const feet = p.y;
+  const head = p.y + player.height;
+
+  for (const b of boxes) {
+    if (b.maxY <= feet + 0.001 || b.minY >= head) continue;
+    if (!overlapsXZ(b, p, r)) continue;
+
+    const rise = b.maxY - feet;
+    if (player.grounded && rise > 0 && rise <= PLAYER.stepUp && player.vel.y <= 0.1) {
+      p.y = b.maxY;
+      continue;
+    }
+
+    const dxMin = p.x - (b.minX - r);
+    const dxMax = (b.maxX + r) - p.x;
+    const dzMin = p.z - (b.minZ - r);
+    const dzMax = (b.maxZ + r) - p.z;
+    const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+
+    if (m === dxMin) { p.x = b.minX - r; if (player.vel.x > 0) player.vel.x = 0; }
+    else if (m === dxMax) { p.x = b.maxX + r; if (player.vel.x < 0) player.vel.x = 0; }
+    else if (m === dzMin) { p.z = b.minZ - r; if (player.vel.z > 0) player.vel.z = 0; }
+    else { p.z = b.maxZ + r; if (player.vel.z < 0) player.vel.z = 0; }
+  }
+
+}
+
+function resolveVertical(prevY) {
+  const p = player.pos;
+  const r = PLAYER.radius;
+  let grounded = false;
+
+  if (player.vel.y <= 0) {
+    for (const b of boxes) {
+      if (!overlapsXZ(b, p, r)) continue;
+      if (prevY >= b.maxY - 0.002 && p.y <= b.maxY) {
+        p.y = b.maxY;
+        player.vel.y = 0;
+        grounded = true;
+      }
+    }
+  } else {
+    for (const b of boxes) {
+      if (!overlapsXZ(b, p, r)) continue;
+      if (prevY + player.height <= b.minY + 0.002 && p.y + player.height > b.minY) {
+        p.y = b.minY - player.height;
+        player.vel.y = 0;
+      }
+    }
+  }
+
+  if (p.y <= 0) { p.y = 0; player.vel.y = 0; grounded = true; }
+  return grounded;
+}
+
+// is there something between the current head height and full standing height?
+function headBlocked() {
+  const p = player.pos, r = PLAYER.radius;
+  const head = p.y + player.height, full = p.y + PLAYER.height;
+  if (head >= full - 0.01) return false;
+  for (const b of boxes) {
+    if (!overlapsXZ(b, p, r)) continue;
+    if (b.minY >= head - 0.02 && b.minY < full) return true;
+  }
+  return false;
+}
+
+// ---------- wall detection ----------
+const probeTmp = new THREE.Vector3();
+const probeNormal = new THREE.Vector3();
+
+// (dirX, dirZ) = direction from the player toward the wall we are looking for
+function probeWall(dirX, dirZ) {
+  const p = player.pos;
+  const chest = p.y + 1.05;
+  const top = p.y + player.height - 0.15;
+  const reach = PLAYER.radius + 0.55;
+
+  let best = null;
+  let bestDist = Infinity;
+
+  for (const b of boxes) {
+    if (b.maxY < chest || b.minY > top) continue;
+    if (b.maxY - b.minY < 1.2) continue;         // too short to run on
+
+    const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
+    const cz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
+    const dx = p.x - cx;
+    const dz = p.z - cz;
+    const d = Math.hypot(dx, dz);
+
+    if (d < 1e-4 || d > reach) continue;
+    // only the side we are probing (dx,dz points wall -> player, so flip it)
+    if (-(dx * dirX + dz * dirZ) < d * 0.35) continue;
+
+    if (d < bestDist) {
+      bestDist = d;
+      best = { nx: dx / d, nz: dz / d, dist: d };
+    }
+  }
+  return best;
+}
+
+// ---------- camera roll (does not fight PointerLockControls) ----------
+let appliedRoll = 0;
+
+// Sets the camera roll to exactly `roll` every frame (yaw/pitch untouched).
+// The old version added/removed roll incrementally; near straight up/down the
+// mouse-look code re-decomposes the view and can lose track of that roll, which
+// left the camera permanently tilted (e.g. after gun-flying). Setting it
+// absolutely, with pitch kept away from +-90 deg, means stray roll can't build up.
+const PITCH_LIMIT = Math.PI / 2 - 0.06;          // ~86.5 deg
+const rollE = new THREE.Euler(0, 0, 0, 'YXZ');
+function applyRoll(roll) {
+  rollE.setFromQuaternion(camera.quaternion, 'YXZ');
+  rollE.x = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, rollE.x));
+  rollE.z = roll;
+  camera.quaternion.setFromEuler(rollE);
+  appliedRoll = roll;
+}
+
+// ---------- slide ----------
+function startSlide() {
+  const p = player;
+  p.sliding = true;
+  p.crouching = true;
+  p.slideTimer = PLAYER.slideTime;
+  const hs = Math.hypot(p.vel.x, p.vel.z);
+  const target = Math.max(hs * PLAYER.slideBoost, 9.5);
+  const k = target / Math.max(hs, 0.001);
+  p.vel.x *= k;
+  p.vel.z *= k;
+  fovKick = Math.max(fovKick, 2.4);
+}
+
+function endSlide() {
+  const p = player;
+  p.sliding = false;
+  p.slideTimer = 0;
+  if (!keys['KeyC']) p.crouching = false;
+}
+
+// ---------- movement ----------
+const UP = new THREE.Vector3(0, 1, 0);
+const fwdV = new THREE.Vector3();
+const rightV = new THREE.Vector3();
+const wish = new THREE.Vector3();
+const tangent = new THREE.Vector3();
+
+function updatePlayer(dt) {
+  const p = player;
+
+  // stay crouched while something is overhead (e.g. under a slide bar)
+  if (!p.sliding) p.crouching = !!keys['KeyC'] || headBlocked();
+
+  // height depends on crouch / slide (smoothly lerped)
+  const crouchH = (p.crouching || p.sliding) ? PLAYER.heightCrouch : PLAYER.height;
+  if (Math.abs(p.height - crouchH) > 1e-4) p.height += (crouchH - p.height) * Math.min(1, dt * 10);
+
+  // slide only happens while crouching (held) and moving fast on the ground
+  if (keys['KeyC'] && !p.sliding && p.grounded) {
+    const sp = Math.hypot(p.vel.x, p.vel.z);
+    if (sp > 3.5) startSlide();
+  }
+
+  // --- wish direction ---
+  camera.getWorldDirection(fwdV);
+  fwdV.y = 0;
+  if (fwdV.lengthSq() < 1e-6) fwdV.set(0, 0, -1);
+  fwdV.normalize();
+  rightV.crossVectors(fwdV, UP).normalize();
+
+  const f = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+  const s = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+
+  wish.set(0, 0, 0).addScaledVector(fwdV, f).addScaledVector(rightV, s);
+  const hasInput = wish.lengthSq() > 1e-6;
+  if (hasInput) wish.normalize();
+
+  const sprinting = !!(keys['ShiftLeft'] || keys['ShiftRight']) && !p.crouching;
+  const targetSpeed = p.crouching ? PLAYER.crouch : (sprinting ? PLAYER.sprint : PLAYER.walk);
+
+  // --- slide timer ---
+  if (p.sliding) {
+    p.slideTimer -= dt;
+    const hs = Math.hypot(p.vel.x, p.vel.z);
+    if (p.slideTimer <= 0 || !p.grounded || hs < 3.4) endSlide();
+  }
+
+  // --- eye height ---
+  const eyeTarget = p.sliding ? PLAYER.eyeSlide : (p.crouching ? PLAYER.eyeCrouch : PLAYER.eyeStand);
+  p.eye += (eyeTarget - p.eye) * Math.min(1, dt * 14);
+
+  // --- wall run ---
+  wall.cooldown = Math.max(0, wall.cooldown - dt);
+  wall.airLock = Math.max(0, wall.airLock - dt);
+  const hsBefore = Math.hypot(p.vel.x, p.vel.z);
+
+  if (wall.active) {
+    wall.time += dt;
+    // probe toward the wall we are on (independent of where the camera looks)
+    const found = probeWall(-wall.normal.x, -wall.normal.z);
+
+    if (!found || wall.time > wall.maxTime || hsBefore < 3.0 || !sprinting) {
+      endWallRun(0.25);
+    } else {
+      wall.normal.set(found.nx, 0, found.nz).normalize();
+
+      // strip velocity into the wall
+      const vn = p.vel.x * wall.normal.x + p.vel.z * wall.normal.z;
+      p.vel.x -= wall.normal.x * vn;
+      p.vel.z -= wall.normal.z * vn;
+
+      // run along the wall at exactly sprint speed
+      tangent.crossVectors(wall.normal, UP).normalize();
+      const tv = p.vel.x * tangent.x + p.vel.z * tangent.z;
+      const sign = tv >= 0 ? 1 : -1;
+      const want = sign * PLAYER.sprint;
+      p.vel.x += tangent.x * (want - tv);
+      p.vel.z += tangent.z * (want - tv);
+
+      // limit how fast you slide down the wall
+      p.vel.y = Math.max(p.vel.y, -wall.maxFall);
+
+      // keep hugging the wall
+      const wantDist = PLAYER.radius + 0.06;
+      const push = found.dist - wantDist;
+      if (Math.abs(push) > 0.02) {
+        p.pos.x -= wall.normal.x * push;
+        p.pos.z -= wall.normal.z * push;
+      }
+    }
+  } else if (sprinting && !p.grounded && wall.cooldown <= 0 && hsBefore > 3.6 && p.vel.y < 5.0) {
+    const left = probeWall(-rightV.x, -rightV.z);
+    const right = probeWall(rightV.x, rightV.z);
+    let pick = null, side = 0;
+    if (left && right) {
+      if (left.dist <= right.dist) { pick = left; side = -1; } else { pick = right; side = 1; }
+    } else if (left) { pick = left; side = -1; }
+    else if (right) { pick = right; side = 1; }
+
+    if (pick) {
+      // must be moving along the wall, not straight into it
+      const nx = pick.nx, nz = pick.nz;
+      const vn = p.vel.x * nx + p.vel.z * nz;
+      tangent.set(-nz, 0, nx);
+      const tv = p.vel.x * tangent.x + p.vel.z * tangent.z;
+      if (Math.abs(tv) > 2.2 && Math.abs(vn) < Math.abs(tv) * 1.4) {
+        wall.active = true;
+        wall.side = side;
+        wall.time = 0;
+        wall.normal.set(nx, 0, nz).normalize();
+
+        // snap onto the wall immediately: kill velocity into it, bring
+        // tangential speed up to run speed, and give a small upward pop
+        p.vel.x -= nx * vn;
+        p.vel.z -= nz * vn;
+        const tSign = tv >= 0 ? 1 : -1;
+        const tWant = tSign * PLAYER.sprint;
+        p.vel.x += tangent.x * (tWant - tv);
+        p.vel.z += tangent.z * (tWant - tv);
+        p.vel.y = Math.min(Math.max(p.vel.y, 0) * 0.5 + wall.attachLift, 4.0);
+
+        p.jumps = 1;
+        fovKick = Math.max(fovKick, 1.2);
+      }
+    }
+  }
+
+  // --- horizontal acceleration ---
+  if (p.sliding) {
+    const drag = Math.max(0.05, 1 - PLAYER.slideDrag * dt);
+    p.vel.x *= drag;
+    p.vel.z *= drag;
+    if (hasInput) {
+      const accel = 14 * dt;
+      p.vel.x += wish.x * accel;
+      p.vel.z += wish.z * accel;
+    }
+  } else if (p.grounded) {
+    // direct ground control: steer the whole velocity toward the wanted
+    // velocity (zero when no keys are held). Sideways / leftover momentum is
+    // removed too, so the player never drifts like on ice.
+    const tx = hasInput ? wish.x * targetSpeed : 0;
+    const tz = hasInput ? wish.z * targetSpeed : 0;
+    const dvx = tx - p.vel.x;
+    const dvz = tz - p.vel.z;
+    const dv = Math.hypot(dvx, dvz);
+    const maxDelta = (hasInput ? PLAYER.accelGround : PLAYER.decelGround) * dt;
+    if (dv <= maxDelta) {
+      p.vel.x = tx;
+      p.vel.z = tz;
+    } else {
+      p.vel.x += (dvx / dv) * maxDelta;
+      p.vel.z += (dvz / dv) * maxDelta;
+    }
+  } else if (hasInput && wall.airLock <= 0) {
+    // air steering: bend your current momentum toward the input direction
+    // (and brake by pressing against it), but never build extra speed.
+    // No input = momentum is kept as-is.
+    const hsNow = Math.hypot(p.vel.x, p.vel.z);
+    const tSpeed = Math.max(targetSpeed, hsNow);
+    const dvx = wish.x * tSpeed - p.vel.x;
+    const dvz = wish.z * tSpeed - p.vel.z;
+    const dv = Math.hypot(dvx, dvz);
+    const maxDelta = PLAYER.accelAir * dt;
+    if (dv <= maxDelta) {
+      p.vel.x += dvx;
+      p.vel.z += dvz;
+    } else if (dv > 1e-6) {
+      p.vel.x += (dvx / dv) * maxDelta;
+      p.vel.z += (dvz / dv) * maxDelta;
+    }
+  }
+
+  // speed cap
+  const hs = Math.hypot(p.vel.x, p.vel.z);
+  if (hs > PLAYER.maxHoriz) {
+    const k = PLAYER.maxHoriz / hs;
+    p.vel.x *= k;
+    p.vel.z *= k;
+  }
+
+  // --- jump / double jump / wall jump ---
+  p.jumpBuf = Math.max(0, p.jumpBuf - dt);
+  if (p.grounded) { p.coyote = 0.14; p.jumps = 1; }
+  else p.coyote = Math.max(0, p.coyote - dt);
+
+  if (p.jumpBuf > 0) {
+    if (wall.active) {
+      // kick off the wall, preserving tangential speed
+      const vn = p.vel.x * wall.normal.x + p.vel.z * wall.normal.z;
+      p.vel.x -= wall.normal.x * vn;
+      p.vel.z -= wall.normal.z * vn;
+      p.vel.x += wall.normal.x * wall.jumpOut;
+      p.vel.z += wall.normal.z * wall.jumpOut;
+      p.vel.y = wall.jumpUp;
+      p.grounded = false;
+      p.jumps = 1;
+      endWallRun(0.22);
+      wall.airLock = wall.airLockTime;
+      p.jumpBuf = 0;
+      fovKick = Math.max(fovKick, 2.2);
+    } else if (p.grounded || p.coyote > 0) {
+      if (p.sliding) endSlide();
+      p.vel.y = PLAYER.jump;
+      p.grounded = false;
+      p.coyote = 0;
+      p.jumps = 1;
+      p.jumpBuf = 0;
+    } else if (p.jumps > 0) {
+      p.vel.y = PLAYER.airJump;
+      // redirect: the double jump sends you where you're pressing
+      if (hasInput) {
+        const h = Math.max(targetSpeed, Math.hypot(p.vel.x, p.vel.z));
+        p.vel.x = wish.x * h;
+        p.vel.z = wish.z * h;
+      }
+      p.jumps--;
+      p.jumpBuf = 0;
+      fovKick = Math.max(fovKick, 1.6);
+    }
+  }
+
+  // --- gravity ---
+  let g;
+  if (wall.active) {
+    g = PLAYER.gravity * wall.gravityScale;   // constant, reduced gravity on the wall
+  } else {
+    g = p.vel.y > 0 ? PLAYER.gravityUp : PLAYER.gravityDown;
+  }
+  p.vel.y = Math.max(p.vel.y - g * dt, -PLAYER.maxFall);
+
+  // --- integrate ---
+  p.pos.x += p.vel.x * dt;
+  p.pos.z += p.vel.z * dt;
+  resolveHorizontal();
+
+  const wasGrounded = p.grounded;
+  const impactVy = p.vel.y;
+  const prevY = p.pos.y;
+  p.pos.y += p.vel.y * dt;
+  p.grounded = resolveVertical(prevY);
+
+  // landing: camera dip scaled by how hard you hit the ground
+  if (!wasGrounded && p.grounded && impactVy < -3) {
+    p.landDip = Math.min(0.18, (-impactVy - 3) * 0.02);
+  }
+  p.landDip = Math.max(0, p.landDip - dt * 0.9);
+  p.landOffset += (p.landDip - p.landOffset) * Math.min(1, dt * 28);
+
+  if (p.grounded && wall.active) endWallRun(0.15);
+
+  // --- camera ---
+  const moving = (p.grounded || wall.active) && hasInput;
+  const speedRatio = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / PLAYER.sprint);
+  bob += dt * (moving ? 9 + speedRatio * 7 : 1.5);
+  const amp = moving ? 0.010 + speedRatio * 0.020 : 0.003;
+
+  camera.position.set(
+    p.pos.x,
+    p.pos.y + p.eye + Math.sin(bob) * amp - p.landOffset,
+    p.pos.z
+  );
+
+  // lean the head away from the wall (body tilts in, feet on the wall).
+  // Based on the wall normal vs. camera right, so it stays correct
+  // even if you look around mid-run.
+  const rollTarget = wall.active
+    ? -(wall.normal.x * rightV.x + wall.normal.z * rightV.z) * wall.maxRoll
+    : 0;
+  wall.roll += (rollTarget - wall.roll) * Math.min(1, dt * (wall.active ? 18 : 10));
+  applyRoll(wall.roll);
+
+  // --- character model ---
+  updateAvatar(dt);
+
+  // third person: pull the camera back behind and above the character
+  if (thirdPerson) {
+    camera.getWorldDirection(dir3);
+    camera.position.addScaledVector(dir3, -3.4);
+    camera.position.y += 0.7;
+  }
+
+  // --- fov ---
+  fovKick = Math.max(0, fovKick - dt * 9);
+  const fovTarget = BASE_FOV
+    + (sprinting && hasInput && !p.crouching ? 8 : 0)
+    + (p.sliding ? 7 : 0)
+    + (wall.active ? 5 : 0)
+    + fovKick;
+  if (Math.abs(camera.fov - fovTarget) > 0.02) {
+    camera.fov += (fovTarget - camera.fov) * Math.min(1, dt * 12);
+    camera.updateProjectionMatrix();
+  }
+
+  // --- speedometer ---
+  const speed = Math.hypot(p.vel.x, p.vel.y, p.vel.z);
+  let tag = '';
+  if (wall.active) tag = ' · <b>WALL RUN</b>';
+  else if (p.sliding) tag = ' · <b>SLIDE</b>';
+  else if (p.crouching) tag = ' · crouch';
+  else if (!p.grounded) tag = ' · air';
+  speedoEl.innerHTML = `${speed.toFixed(1)} m/s${tag}`;
+}
+
+function endWallRun(cooldown) {
+  wall.active = false;
+  wall.time = 0;
+  wall.cooldown = cooldown;
+}
+
+// ---------- course progress: checkpoints, timer, fall reset ----------
+const timerEl = document.getElementById('timer');
+const msgEl = document.getElementById('msg');
+const BEST_KEY = 'parkour-range-best';
+const run = { cp: 0, started: false, finished: false, t: 0, lastOn: -1, best: null, msgT: 0 };
+try { const b = parseFloat(localStorage.getItem(BEST_KEY)); if (b > 0) run.best = b; } catch {}
+
+const fmtTime = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+
+function showMsg(text, finish) {
+  msgEl.innerHTML = text;
+  msgEl.classList.toggle('finish', !!finish);
+  msgEl.classList.add('show');
+  run.msgT = finish ? 4 : 1.2;
+}
+
+// index of the course platform the player is standing on, or -1
+function standingOn() {
+  if (!player.grounded) return -1;
+  const r = PLAYER.radius, p = player.pos;
+  for (let i = 0; i < course.length; i++) {
+    const c = course[i];
+    if (Math.abs(p.y - c.top) < 0.02 &&
+        p.x > c.minX - r && p.x < c.maxX + r && p.z > c.minZ - r && p.z < c.maxZ + r) return i;
+  }
+  return -1;
+}
+
+const yawEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+function respawnAt(i) {
+  const cp = checkpoints[i];
+  const p = player;
+  p.pos.copy(cp.pos);
+  p.vel.set(0, 0, 0);
+  p.grounded = true;
+  p.sliding = false;
+  p.crouching = false;
+  p.jumps = 1;
+  p.landDip = p.landOffset = 0;
+  wall.active = false;
+  wall.roll = 0;
+  appliedRoll = 0;
+  yawEuler.set(0, cp.yaw, 0);
+  camera.quaternion.setFromEuler(yawEuler);
+}
+
+function restartRun() {
+  run.cp = 0; run.started = false; run.finished = false; run.t = 0; run.lastOn = -1;
+  respawnAt(0);
+}
+
+function updateCourse(dt) {
+  const on = standingOn();
+  const onGround = player.grounded && player.pos.y < 0.01;
+
+  if (on >= 0) {
+    const c = course[on];
+    if (c.cp > run.cp) { run.cp = c.cp; showMsg('Checkpoint'); }
+    if (on === 0 && run.finished) { run.finished = false; run.started = false; run.t = 0; run.cp = 0; }
+    if (c.finish && run.started && !run.finished) {
+      run.finished = true;
+      const pb = run.best === null || run.t < run.best;
+      if (pb) { run.best = run.t; try { localStorage.setItem(BEST_KEY, String(run.t)); } catch {} }
+      showMsg(`Finish ${fmtTime(run.t)}${pb ? '<br><small>new best</small>' : `<br><small>best ${fmtTime(run.best)}</small>`}`, true);
+    }
+  }
+
+  // timer: starts when you leave the start pad, resets if you go back to it
+  if (on === 0 && !run.finished) { run.started = false; run.t = 0; }
+  if (!run.started && !run.finished && run.lastOn === 0 && on !== 0) run.started = true;
+  run.lastOn = on;
+
+  // falling to the ground: back to the last checkpoint (before CP 1 the ground is just the start area)
+  if (onGround) {
+    if (run.cp > 0 && !run.finished) { respawnAt(run.cp); showMsg('Respawn'); }
+    else if (run.started && !run.finished) { run.started = false; run.t = 0; }
+  }
+
+  if (run.started && !run.finished) run.t += dt;
+
+  timerEl.innerHTML = `${fmtTime(run.t)}<small>CP ${run.cp} / ${checkpoints.length - 1}${run.best !== null ? ` &nbsp;·&nbsp; BEST ${fmtTime(run.best)}` : ''}</small>`;
+
+  if (run.msgT > 0) { run.msgT -= dt; if (run.msgT <= 0) msgEl.classList.remove('show'); }
+}
+
+// ---------- load furniture ----------
+const loader = new GLTFLoader();
+loader.load('chair-table.glb', (gltf) => {
+  const model = gltf.scene;
+
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  model.position.x -= centre.x;
+  model.position.z -= centre.z;
+  model.position.y -= box.min.y;
+  model.updateMatrixWorld(true);
+
+  const meshes = [];
+  model.traverse((o) => { if (o.isMesh) meshes.push(o); });
+
+  const tmpBox = new THREE.Box3();
+  const tmpSize = new THREE.Vector3();
+  const tmpCentre = new THREE.Vector3();
+
+  for (const o of meshes) {
+    o.castShadow = true;
+    o.receiveShadow = true;
+    if (o.material) o.material.envMapIntensity = 0.6;
+
+    tmpBox.setFromObject(o);
+    tmpBox.getSize(tmpSize);
+    tmpBox.getCenter(tmpCentre);
+
+    const mass = /Table/i.test(o.name) ? 22 : 6.5;
+    const body = new CANNON.Body({
+      mass,
+      shape: new CANNON.Box(new CANNON.Vec3(tmpSize.x / 2, tmpSize.y / 2, tmpSize.z / 2)),
+      position: new CANNON.Vec3(tmpCentre.x, tmpCentre.y, tmpCentre.z),
+      linearDamping: 0.22,
+      angularDamping: 0.35,
+      allowSleep: true,
+      sleepSpeedLimit: 0.2,
+      sleepTimeLimit: 0.45,
+    });
+    body.sleep();
+    world.addBody(body);
+
+    const worldPos = new THREE.Vector3();
+    o.getWorldPosition(worldPos);
+
+    scene.attach(o);
+
+    dynamics.push({
+      mesh: o,
+      body,
+      offset: worldPos.sub(tmpCentre),
+      baseQuat: o.quaternion.clone(),
+    });
+  }
+
+  statusEl.classList.add('hidden');
+  setTimeout(() => statusEl.remove(), 700);
+}, (evt) => {
+  if (evt.total) statusEl.textContent = `Loading… ${Math.round((evt.loaded / evt.total) * 100)}%`;
+}, (err) => {
+  statusEl.textContent = 'Failed to load chair-table.glb — serve this folder over HTTP.';
+  console.error(err);
+});
+
+// ---------- sync physics -> meshes ----------
+const q3 = new THREE.Quaternion();
+const off3 = new THREE.Vector3();
+
+function syncDynamics() {
+  for (const d of dynamics) {
+    const b = d.body;
+    q3.set(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+    d.mesh.quaternion.copy(q3).multiply(d.baseQuat);
+    off3.copy(d.offset).applyQuaternion(q3);
+    d.mesh.position.set(b.position.x + off3.x, b.position.y + off3.y, b.position.z + off3.z);
+  }
+}
+
+// ---------- debug readout ----------
+function updateDebug() {
+  const now = new Date();
+  const t = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':') + '.' + String(Math.floor((now.getMilliseconds() / 100) % 10)) + 's';
+  debugEl.textContent = [
+    `t  ${t}`,
+    `pos  ${player.pos.x.toFixed(2)} ${player.pos.y.toFixed(2)} ${player.pos.z.toFixed(2)}`,
+    `vel  ${player.vel.x.toFixed(2)} ${player.vel.y.toFixed(2)} ${player.vel.z.toFixed(2)}`,
+    `gs  ${player.grounded}   slide ${player.sliding}   wall ${wall.active}`,
+    `keys  ${Object.keys(keys).filter((k) => keys[k]).join(',')}`,
+    `speed  ${Math.hypot(player.vel.x, player.vel.z).toFixed(2)}`,
+  ].join('   |   ');
+}
+
+// ---------- ui ----------
+document.getElementById('debugBtn').addEventListener('click', () => { debugOn = !debugOn; debugEl.classList.toggle('hide', !debugOn); });
+spinBtn.addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+  spinBtn.classList.toggle('on', controls.autoRotate);
+});
+document.getElementById('reset').addEventListener('click', () => {
+  if (mode === 'walk') {
+    run.cp = 0; run.started = false; run.finished = false; run.t = 0; run.lastOn = -1;
+    player.pos.copy(SPAWN);
+    player.vel.set(0, 0, 0);
+    player.sliding = false;
+    player.crouching = false;
+    wall.active = false;
+    wall.roll = 0;
+    appliedRoll = 0;          // lookAt below clears any roll, keep the bookkeeping in sync
+    camera.lookAt(4, 0.8, -6);
+  } else resetView();
+});
+
+// start in game (walk) mode (after everything setMode touches exists)
+setMode('walk');
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+
+  if (paused) {
+    renderer.render(scene, camera);
+    return;
+  }
+
+  try {
+  refreshBoxes();
+
+  if (mode === 'walk') {
+    // sub-step the player so collisions stay stable and low frame rates don't slow the game
+    const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+    for (let i = 0; i < steps; i++) updatePlayer(dt / steps);
+    updateCourse(dt);
+    updateDebug();
+    if (firing) fire();
+  } else {
+    controls.update();
+  }
+
+  cooldown = Math.max(0, cooldown - dt);
+  if (reloading > 0) {
+    reloading -= dt;
+    if (reloading <= 0) { reloading = 0; ammo = MAG_SIZE; updateAmmo(); }
+  }
+  recoil = Math.max(0, recoil - dt * 10);
+  viewKick = Math.max(0, viewKick - dt * 6);
+
+  gun.position.set(
+    GUN_REST.x + Math.sin(bob * 0.5) * 0.004,
+    GUN_REST.y - recoil * 0.012 - viewKick * 0.004,
+    GUN_REST.z + recoil * 0.06
+  );
+  gun.rotation.x = 0.015 + recoil * 0.26;
+
+  if (flashTime > 0) {
+    flashTime -= dt;
+    if (flashTime <= 0) { flash.visible = false; flashLight.intensity = 0; }
+    else { flashLight.intensity = 14 * (flashTime / 0.06); }
+  }
+
+  world.step(1 / 60, dt, 4);
+  syncDynamics();
+  updateBullets(dt);
+  updateEffects(dt);
+  } catch (err) {
+    console.error('RENDER LOOP ERROR', err);
+  }
+
+  renderer.render(scene, camera);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
