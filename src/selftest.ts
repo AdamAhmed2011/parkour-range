@@ -472,11 +472,8 @@ async function run(game: Game): Promise<Result[]> {
     }
   }
   }
-  console.log('STAGE after course: setDifficulty');
   game.setDifficulty('easy');
-  console.log('STAGE after course: done');
 
-  console.log('STAGE auto-advance: start');
   // reaching the beacon switches to the next level by itself
   game.loadLevel(0);
   game.autoAdvanceInTests = true;
@@ -485,10 +482,8 @@ async function run(game: Game): Promise<Result[]> {
   player.teleport(new THREE.Vector3(fin.x, fin.top + 0.02, fin.z));
   step(10);
   const finishedL1 = game.race.finished;
-  console.log('STAGE auto-advance: finished=' + finishedL1 + ', waiting');
   await new Promise((r) => setTimeout(r, 3000));
   game.autoAdvanceInTests = false;
-  console.log('STAGE auto-advance: done waiting');
   check('finishing loads the next level automatically', finishedL1 && game.levelIndex === 1,
     `finished level 1: ${finishedL1}; now on level ${game.levelIndex + 1} (${game.level.def.name})`);
 

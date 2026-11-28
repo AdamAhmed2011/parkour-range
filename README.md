@@ -28,6 +28,44 @@ Other commands:
 You can also open `http://127.0.0.1:8080/?selftest` in your own browser to
 watch the self-test results.
 
+## Desktop app (Windows, macOS, Linux)
+
+The same game also runs as a normal desktop program, using
+[Electron](https://www.electronjs.org) (a window with its own built-in
+Chrome). The game code doesn't change; `electron/main.cjs` just makes the
+window and loads the built game into it.
+
+| Command | What it does |
+|---|---|
+| `npm run desktop` | Builds the game and opens it in a desktop window |
+| `npm run desktop:dev` | Opens the desktop window on the dev server (run `npm run dev` first); F12 opens the dev tools |
+| `npm run dist` | Makes an installer for the computer you're on, in `release/` |
+| `npm run dist:win` / `dist:mac` / `dist:linux` | Same, for one OS |
+
+What you get in `release/`:
+
+- **Windows**: `…-windows-setup.exe` (installer) and `…-windows-portable.exe` (runs without installing)
+- **macOS**: `.dmg` and `.zip`, for Intel (`x64`) and Apple Silicon (`arm64`) Macs
+- **Linux**: `.AppImage` (make it executable, then double-click) and `.tar.gz`
+
+A Mac app can only be built on a Mac, and the Linux AppImage on Linux. The
+easy way to get all three is GitHub: `.github/workflows/desktop.yml` builds
+every OS. Run it from the **Actions** tab, or push a version tag
+(`git tag v1.0.0`, then `git push --tags`) to also publish a GitHub Release
+with the installers attached.
+
+In the desktop app, **F11** switches fullscreen. Best times and settings are
+saved in the app's own folder, separate from the browser version.
+
+**Code signing.** The installers aren't signed (that needs paid certificates),
+so the first launch shows a warning:
+- Windows SmartScreen: click *More info* → *Run anyway*.
+- macOS: right-click the app → *Open* → *Open*. If macOS says the app is
+  "damaged", run `xattr -cr "/Applications/Parkour Range.app"` in Terminal.
+
+The app icon is `build/icon.png` (1024×1024). Replace it with your own and
+rebuild; the Windows, Mac and Linux icon files are made from it.
+
 ## Where things are (`src/`)
 
 Start with **`config.ts`**: every number that controls the feel of the game

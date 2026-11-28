@@ -1,23 +1,75 @@
 {
   "name": "parkour-range",
+  "productName": "Parkour Range",
   "version": "1.0.0",
+  "description": "A first-person parkour game: sprint, slide, wall-run and rocket-jump.",
   "private": true,
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
-    "selftest": "node scripts/selftest.mjs"
-  },
-  "dependencies": {
-    "@anthropic-ai/claude-code": "^2.1.332",
-    "cannon-es": "0.20.0",
-    "three": "0.180.0"
+    "selftest": "node scripts/selftest.mjs",
+    "desktop": "npm run build && electron .",
+    "desktop:dev": "electron . --dev",
+    "dist": "npm run build && electron-builder --publish never",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run build && electron-builder --linux --publish never"
   },
   "devDependencies": {
+    "@anthropic-ai/claude-code": "^2.1.332",
     "@types/three": "0.180.0",
+    "cannon-es": "0.20.0",
+    "electron": "45.3.2",
+    "electron-builder": "26.18.1",
+    "three": "0.180.0",
     "typescript": "5.9.3",
     "vite": "7.3.7"
+  },
+  "build": {
+    "appId": "io.parkourrange.game",
+    "productName": "Parkour Range",
+    "copyright": "Parkour Range",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        { "target": "nsis", "arch": ["x64"] },
+        { "target": "portable", "arch": ["x64"] }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-${version}-windows-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-windows-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["x64", "arm64"] },
+        { "target": "zip", "arch": ["x64", "arm64"] }
+      ],
+      "category": "public.app-category.action-games"
+    },
+    "linux": {
+      "target": [
+        { "target": "AppImage", "arch": ["x64"] },
+        { "target": "tar.gz", "arch": ["x64"] }
+      ],
+      "category": "Game"
+    }
   }
 }

@@ -59,6 +59,8 @@ export class Bazooka {
   private readonly to = new CANNON.Vec3();
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
+  private readonly blastAt = new THREE.Vector3();   // explode() keeps its own copy of the blast point
+  private readonly puffVel = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, private world: CANNON.World, private sound: Sound) {
@@ -242,8 +244,11 @@ export class Bazooka {
   }
 
   /** Blast: push the player (optional) and the furniture away from `point`. */
-  explode(point: THREE.Vector3, player: Player, bodies: CANNON.Body[], pushPlayer = true, size = 1): void {
+  explode(pointIn: THREE.Vector3, player: Player, bodies: CANNON.Body[], pushPlayer = true, size = 1): void {
     const R = BAZOOKA.explosionRadius;
+    // copy the point first: callers often pass a shared scratch vector (that once got
+    // overwritten below, so walls and camera shake were told the wrong blast position)
+    const point = this.blastAt.copy(pointIn);
 
     // player: measured from the chest
     const chest = this.tmp2.set(player.pos.x, player.pos.y + player.height * 0.5, player.pos.z);
@@ -283,7 +288,7 @@ export class Bazooka {
     this.blastLight.position.copy(point);
     this.blastLight.intensity = 60;
     for (let i = 0; i < 14; i++) {
-      this.puff(point, this.tmp.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(6), 0.35 + Math.random() * 0.4, 0.9);
+      this.puff(point, this.puffVel.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(6), 0.35 + Math.random() * 0.4, 0.9);
     }
     this.sound.explosion(d);
     this.onExplode(point);
