@@ -111,6 +111,16 @@ export class Breakables {
     }
   }
 
+  /** Self-test: these walls are already broken (no debris). */
+  breakQuiet(walls: BreakableWall[]): void {
+    for (const w of walls) {
+      if (w.broken) continue;
+      w.broken = true; w.mesh.visible = false;
+      if (w.body.world) this.world.removeBody(w.body);
+    }
+    this.onChange();
+  }
+
   /** Rebuild every wall (level restart). */
   restoreAll(): void {
     let any = false;

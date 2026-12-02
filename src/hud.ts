@@ -22,6 +22,15 @@ export interface SliderDef {
   set: (v: number) => void;
 }
 
+/** An on/off switch in the Settings panel. */
+export interface ToggleDef {
+  label: string;
+  get: () => boolean;
+  set: (on: boolean) => void;
+}
+
+const FPS_KEY = 'parkour-range-show-fps';
+
 export class Hud {
   private readonly crosshair = $('crosshair');
   private readonly cooldown = $('cooldown');
@@ -46,6 +55,19 @@ export class Hud {
   private lastSpeedo = '';
   private lastTimer = '';
   debugOn = false;
+
+  // framerate counter (Settings → Show framerate). Counted over half a second of real time.
+  private readonly fpsBox = $('fps');
+  showFps = ((): boolean => { try { return localStorage.getItem(FPS_KEY) === '1'; } catch { return false; } })();
+  private fpsFrames = 0;
+  private fpsSince = performance.now();
+
+  /** Turn the framerate counter on or off (remembered between sessions). */
+  setShowFps(on: boolean): void {
+    this.showFps = on;
+    try { localStorage.setItem(FPS_KEY, on ? '1' : '0'); } catch { /* storage blocked: still works this session */ }
+    this.fpsBox.classList.toggle('hide', !on || this.debugOn);
+  }
 
   setPlaying(on: boolean): void {
     for (const el of [this.crosshair, this.cooldown, this.speedo, this.timer, this.boosts]) el.classList.toggle('on', on);
@@ -81,11 +103,12 @@ export class Hud {
   }
 
   /** Pips under the crosshair: strong air boosts left (dim while on the ground: they're full). */
-  setAirBoosts(n: number, grounded: boolean): void {
-    const key = grounded ? -2 : n;
+  setAirBoosts(n: number, grounded: boolean, rocketJumps = true): void {
+    const key = (grounded ? -2 : n) + (rocketJumps ? 0 : 100);
     if (key === this.lastBoosts) return;
     this.lastBoosts = key;
     this.boosts.classList.toggle('grounded', grounded);
+    this.boosts.classList.toggle('off', !rocketJumps);       // rocket jumps aren't allowed here
     [...this.boosts.children].forEach((pip, i) => pip.classList.toggle('used', i >= n));
   }
 
@@ -123,10 +146,22 @@ export class Hud {
   }
 
   update(dt: number, info: {
-    speed: number; tag: string; time: number; level: string; best: number | null; debug: string;
+    speed: number; tag: string; time: number; level: string; best: number | null; debug: string; platform?: string;
   }): void {
     if (this.msgTime > 0) { this.msgTime -= dt; if (this.msgTime <= 0) this.msg.classList.remove('show'); }
     if (this.tipTime > 0) { this.tipTime -= dt; if (this.tipTime <= 0) this.tipBox.classList.remove('show'); }
+
+    // framerate: frames drawn per second of real time (the debug panel already shows it, so hide ours then)
+    this.fpsFrames++;
+    const now = performance.now(), span = (now - this.fpsSince) / 1000;
+    if (span >= 0.5) {
+      const fps = this.fpsFrames / span;
+      this.fpsBox.classList.toggle('hide', !this.showFps || this.debugOn);
+      // a long gap (the game loading, a hidden tab, a paused debugger) isn't a framerate: skip that window
+      if (this.showFps && span < 2) this.fpsBox.textContent = `${Math.round(fps)} FPS · ${(1000 / fps).toFixed(1)} ms`;
+      this.fpsFrames = 0;
+      this.fpsSince = now;
+    }
 
     this.textTimer -= dt;
     if (this.textTimer > 0) return;
@@ -135,15 +170,28 @@ export class Hud {
     const sp = `${info.speed.toFixed(1)} m/s${info.tag ? ` · <b>${info.tag}</b>` : ''}`;
     if (sp !== this.lastSpeedo) { this.speedo.innerHTML = sp; this.lastSpeedo = sp; }
 
-    const tm = `${formatTime(info.time)}<small>${info.level}${info.best !== null ? ` &nbsp;·&nbsp; BEST ${formatTime(info.best)}` : ''}</small>`;
+    const tm = `${formatTime(info.time)}<small>${info.level}${info.best !== null ? ` &nbsp;·&nbsp; BEST ${formatTime(info.best)}` : ''}</small>${info.platform ? `<small class="plat">${info.platform}</small>` : ''}`;
     if (tm !== this.lastTimer) { this.timer.innerHTML = tm; this.lastTimer = tm; }
 
     this.debug.classList.toggle('hide', !this.debugOn);
     if (this.debugOn) this.debug.textContent = info.debug;
   }
 
-  buildSettings(defs: SliderDef[]): void {
+  buildSettings(defs: SliderDef[], toggles: ToggleDef[] = []): void {
     const box = $('sliders');
+    for (const t of toggles) {
+      const row = document.createElement('label');
+      row.className = 'row toggle';
+      const name = document.createElement('span');
+      name.textContent = t.label;
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = t.get();
+      input.tabIndex = -1;
+      input.addEventListener('change', () => t.set(input.checked));
+      row.append(name, input);
+      box.append(row);
+    }
     const fmt = (v: number): string => (Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1));
     for (const d of defs) {
       const row = document.createElement('label');

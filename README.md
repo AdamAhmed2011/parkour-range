@@ -1,7 +1,9 @@
 # Parkour Range
 
 A first-person parkour game in the browser: sprint, slide, wall-run, and
-rocket-jump with a bazooka. Built with **TypeScript**, **three.js** (3D
+rocket-jump with a bazooka. 55 levels in five worlds (four outdoor worlds of
+floating platforms, and an indoor world of rooms, spikes and enemies), plus a
+level editor for making your own. Built with **TypeScript**, **three.js** (3D
 graphics) and **cannon-es** (physics for the furniture and rockets).
 
 ## Running it
@@ -111,8 +113,28 @@ is there, with a comment. Try changing `sprintSpeed` or `jumpSpeed` and save.
 | `cameraRig.ts` | First-person camera: mouse look, head bob, field of view |
 | `avatar.ts` | Your body (capsule + legs) and its animation |
 | `bazooka.ts` | The rocket launcher, rockets, explosions, smoke |
-| `levels.ts` | **The levels** (one per mechanic + a final run). Easiest place to add or change a level |
-| `level.ts` | The tools the levels are built with (platforms, walls, slide bars...) |
+| `levels.ts` | **The levels**, in five worlds of 10-15. Easiest place to add or change an outdoor level |
+| `maps.ts` | **World 5's indoor levels**, drawn as tile maps (one letter per tile: see the key in `tilemap.ts`) |
+| `tilemap.ts` | Turns a tile map into a level: walls, floors, ceilings, lights, spikes, traps, enemies |
+| `route.ts` | The route checker: finds a way from the start to the finish of a tile map (or says there isn't one) |
+| `enemies.ts` | Turrets, heavy turrets, snipers, drones, saws, chasers and mines |
+| `editor.ts` | The level editor (main menu → Level editor) |
+| `maprobot.ts` | The robot that plays the indoor levels for the self-test, following the route checker's route |
+| `level.ts` | What a level is (platforms, sections) and `buildLevel`, which builds one |
+| `builder.ts` | The tools the levels are built with (platforms, walls, slide bars, pads, targets...) |
+| `gaps.ts` | How big each kind of gap is, worked out from the player's abilities |
+| `textures.ts` | The textures (metal panels, cracks, hazard stripes, wood), drawn in code |
+| `scenery.ts` | Each world's far-away scenery (gears, turbines, cranes) and the sea of clouds |
+| `music.ts` | The music: several songs per world, made in code |
+| `clockwork.ts` | World 2: moving platforms, lifts, cracked floors, blinking blocks, lasers |
+| `gadgets.ts` | World 3: jump pads, speed strips, grind rails, wind and updrafts |
+| `works.ts` | World 4 (and the switches and gates indoors): targets, gates, bridges, crates and pressure plates |
+| `breakable.ts` | Cracked walls you can blast apart |
+| `difficulty.ts` | What Easy and Hard change |
+| `compliments.ts` | The punny compliments for skipping a platform |
+| `indoor.ts` | Room-chain buildings: an older way of making indoor levels (no level uses it now) |
+| `graphics.ts` | Glow (bloom), colour and anti-aliasing; the High / fast graphics setting |
+| `fx.ts` | Dust, sparks and speed lines |
 | `tutorial.ts` | The how-to signs beside each new obstacle |
 | `menu.ts` | Start / pause menu, level list, Controls screen |
 | `bindings.ts` | Which key does what (players can change them in the menu) |
@@ -126,8 +148,10 @@ is there, with a comment. Try changing `sprintSpeed` or `jumpSpeed` and save.
 | `gamepad.ts` | Game controller support (Xbox, PlayStation...) |
 | `platform.ts` | Works out the device (Android, iPhone, desktop) |
 | `audio.ts` | Sound effects (made in code, no sound files) |
-| `scene.ts` | Renderer, lights, sky, ground |
+| `scene.ts` | Renderer, lights, physics world |
+| `atmosphere.ts` | Sky, clouds, islands, birds; each level's time of day |
 | `selftest.ts` | The robot tests |
+| `robot.ts` | The robot player the tests use to play each section |
 | `style.css` | How the on-screen text and panels look |
 
 `index.html` holds the on-screen panels, and `public/chair-table.glb` is the

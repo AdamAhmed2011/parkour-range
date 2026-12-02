@@ -78,6 +78,9 @@ export class CameraRig {
     return out.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
   }
 
+  /** third person: how far behind you the camera got this frame (0: right at your eyes, as in first person) */
+  back = 0;
+
   /** Eye position (unbobbed) for a given player position. */
   eye(player: Player, pos: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     return out.set(pos.x, pos.y + player.eye - player.landOffset, pos.z);
@@ -109,18 +112,29 @@ export class CameraRig {
     cam.quaternion.setFromEuler(this.euler);
     cam.position.copy(this.eyePos);
 
+    this.back = 0;
     if (this.thirdPerson) {
-      // pull back behind the player, but stop before going into a wall
+      // pull back behind (and a little above) the player, a step at a time, and stop at the last spot that's
+      // clear of every wall, floor and ceiling (with room to spare): never inside one, or you'd see through the level
+      // (up against the ceiling the usual path, rising behind you, is blocked straight away: try a level one, then a lower one)
       this.forward(this.look);
-      const start = this.eyePos;
-      let dist = CAMERA.thirdPersonDistance;
-      for (let d = 0.3; d <= CAMERA.thirdPersonDistance; d += 0.2) {
-        const x = start.x - this.look.x * d, y = start.y - this.look.y * d + CAMERA.thirdPersonHeight * (d / CAMERA.thirdPersonDistance), z = start.z - this.look.z * d;
-        if (boxes.some((b) => containsPoint(b, x, y, z, 0.15))) { dist = Math.max(0.3, d - 0.25); break; }
+      const start = this.eyePos, D = CAMERA.thirdPersonDistance;
+      let dist = 0, rise = CAMERA.thirdPersonHeight;
+      for (const r of [CAMERA.thirdPersonHeight, 0, -0.5]) {
+        let got = 0;
+        for (let d = 0.1; d <= D + 1e-6; d += 0.1) {
+          const x = start.x - this.look.x * d, y = start.y - this.look.y * d + r * (d / D), z = start.z - this.look.z * d;
+          if (boxes.some((b) => containsPoint(b, x, y, z, 0.12))) break;
+          got = d;
+        }
+        if (got > dist + 0.5) { dist = got; rise = r; }
+        if (dist >= 1.5) break;                              // (far enough back: keep the first path that gets there)
       }
+      dist = Math.max(0, dist - 0.1);
+      this.back = dist;
       cam.position.set(
         start.x - this.look.x * dist,
-        start.y - this.look.y * dist + CAMERA.thirdPersonHeight * (dist / CAMERA.thirdPersonDistance),
+        start.y - this.look.y * dist + rise * (dist / D),
         start.z - this.look.z * dist,
       );
     }

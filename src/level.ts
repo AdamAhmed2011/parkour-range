@@ -1,23 +1,34 @@
 // ============================================================================
-// level.ts — the tools that build a level (the levels themselves are in levels.ts).
+// level.ts — what a level is (platforms, sections, systems) and buildLevel, which builds one.
 //
-// The route is laid out by a "cursor" that walks forward: each call places the
-// next platform a set gap beyond the previous one along the current heading,
-// so gaps are exact. Gap sizes come from abilities.ts (the player's real jump
-// distances), so the course stays fair if you change the movement settings.
-//
-// For speed, all boxes that share a material are merged into ONE mesh, so the
-// whole course draws in a handful of draw calls.
+// This file has the types (Platform, Segment, Level...) and buildLevel, which turns
+// a recipe into a playable level. The tools the recipes use are in builder.ts, and
+// the gap sizes (from the player's real jump distances) in gaps.ts.
 // ============================================================================
 
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Box, boxFromCentre } from './collision';
-import { PLAYER } from './config';
+import { Box } from './collision';
 import { Difficulty } from './difficulty';
-import { BreakableWall, brickMaterial } from './breakable';
-import { jumpArc, jumpHeight, wallRunReach, rocketJump, rocketDoubleReach, round1 } from './abilities';
+import { BreakableWall } from './breakable';
+import { Clockwork, MoverDef, LaserDef } from './clockwork';
+import { Gadgets, RailDef, WindDef } from './gadgets';
+import { Works, TargetDef, GateDef, BridgeDef, CrateDef, PlateDef } from './works';
+import { LevelBuilder, BEAM, levelTrim } from './builder';
+import { Rooms, ROOM_WIDTH } from './indoor';
+import { Enemies, EnemyDef } from './enemies';
+import { buildMapLevel, MapRuntime, MapDef } from './tilemap';
+import { round1 } from './abilities';
+import { sharedNoise } from './scenery';
+import { makeGaps, Gaps } from './gaps';
+import type { Player } from './player';
+
+// (the builder and the gap sizes live in their own files; these are re-exported so
+//  other files can keep importing everything level-related from here)
+export { LevelBuilder, setLevelLook, CRATE_SIZE } from './builder';
+export type { TargetSpot } from './builder';
+export { makeGaps, SPRINT } from './gaps';
+export type { Gaps } from './gaps';
 
 // ---------------------------------------------------------------- types ----
 
@@ -27,12 +38,30 @@ export interface Platform {
   minX: number; maxX: number; minZ: number; maxZ: number;
   cp: number;          // checkpoint number, or -1
   finish: boolean;
+  /** set if this platform moves / crumbles / blinks (its position fields are then kept up to date by the clockwork) */
+  mover?: MoverDef;
+  /** a jump pad or speed strip */
+  gadget?: 'pad' | 'strip';
+  /** indoors: this floor runs wall to wall (the room's width) */
+  fill?: number;
+  /** indoors: this floor is the first in a NEW room, entered through a door this wide and tall (m) */
+  door?: { w: number; h: number };
+  /** indoors: this floor is in a pit room (a deep drop round it: falling in counts as a fall) */
+  pit?: boolean;
+  /** a bridge that slides out when you shoot its target, or a crane crate (kept up to date by works.ts) */
+  works?: BridgeDef | CrateDef;
+  /** map levels: which way to face when you're put back here */
+  yaw?: number;
 }
 
 export type SegmentType =
   | 'run' | 'slide' | 'climb' | 'beam'
   | 'wallRun' | 'staggered' | 'zigzag'
-  | 'rocketClimb' | 'rocketDouble' | 'rocketGap' | 'breakWall';
+  | 'rocketClimb' | 'rocketDouble' | 'rocketGap' | 'breakWall'
+  | 'moving' | 'lift' | 'crumble' | 'blink' | 'laser' | 'slideJump'
+  | 'pad' | 'boost' | 'rail' | 'wind' | 'updraft'
+  | 'gate' | 'bridge' | 'crateClimb' | 'crane' | 'switch' | 'plate' | 'plateCrate'
+  | 'stairs' | 'fan' | 'crusher' | 'timedDoor' | 'ceiling';
 
 /** One challenge between two platforms (used by the self-test bot). */
 export interface Segment {
@@ -44,9 +73,55 @@ export interface Segment {
   wallEnd?: number;        // staggered: where the first wall ends (m past the gap start)
   bars?: number[];         // slide: bar positions (m from the platform's near edge)
   breaks?: number[];       // breakable walls on the start platform (m from its near edge)
+  /** part of the level's expert stretch (tighter gaps) */
+  expert?: boolean;
+  /** the target platform's clockwork (moving / lift / crumble / blink) */
+  mover?: MoverDef;
+  /** lasers across the start platform */
+  lasers?: LaserDef[];
+  /** the rail to grind / the wind blowing across this gap */
+  rail?: RailDef;
+  wind?: WindDef;
+  /** the target to shoot (opens `gate` on the start platform, or slides out the bridge you jump to) */
+  target?: TargetDef;
+  gate?: GateDef;
+  /** a crate to push (crateClimb: on the start platform; crane: the crate you jump to) */
+  crate?: CrateDef;
+  /** a pressure plate on the start platform (opens `gate`, or the bridge you jump to) */
+  plate?: PlateDef;
+  /** a low ceiling over this jump (m above the start platform) */
+  ceiling?: number;
+  /** a switchback: this section goes back the way you came (turn 180°: quick turn) */
+  uturn?: boolean;
+  /** self-test (map levels): start in the middle of the start area, not at its back edge */
+  startCentre?: boolean;
+  /** self-test (map levels): made it = standing at the landing's height anywhere past its near edge (in line with the move) */
+  reachAlong?: boolean;
+  /** self-test: how far in from the start area's back edge to start (default 0.4 m) */
+  startBack?: number;
+  /** turrets and drones guarding this section */
+  enemies?: EnemyDef[];
 }
 
 export interface Checkpoint { pos: THREE.Vector3; yaw: number; platform: Platform; }
+
+/**
+ * Something in a level with its own clock or state: the clockwork (World 2), the gadgets
+ * (World 3) and the works (World 4) all look like this, so the game treats them the same way.
+ */
+export interface LevelSystem {
+  /** one fixed step, BEFORE the player moves (it may move the player: carry, push, launch...) */
+  step(dt: number, player: Player): void;
+  /** update the meshes (once per drawn frame) */
+  render(dt: number): void;
+  /** back to the start of the level (clock at `startTime`) */
+  reset(startTime?: number): void;
+  /** the player is put back on platform `index`: things after it go back to how they started */
+  restoreFrom(index: number): void;
+  /** add the boxes rockets should stop on (things with no physics body) to `out` */
+  solidBoxes(out: Box[]): void;
+  dispose(): void;
+}
 
 /** A level's recipe (see levels.ts). */
 export interface LevelDef {
@@ -56,9 +131,16 @@ export interface LevelDef {
   intro: (k: (a: string) => string, easy: boolean) => string[];
   /** Put how-to signs beside each new kind of obstacle? (off for the final level) */
   signs: boolean;
+  /** Don't put a sign for these (another sign already explains them) */
+  skipSigns?: SegmentType[];
   /** Expert levels: extra difficulty on top of the mode (0..0.3, tightens every gap) */
   extra?: number;
-  build: (L: LevelBuilder, G: Gaps) => void;
+  /** inside a building (Worlds 5 and 6): the level is a chain of rooms joined by doors (indoor.ts) */
+  indoor?: boolean;
+  /** G = this level's gaps, E = expert gaps (for the hard stretch at the end of a level) */
+  build?: (L: LevelBuilder, G: Gaps, E: Gaps) => void;
+  /** a level drawn as a map of tiles instead (World 5 and the level editor: see tilemap.ts) */
+  map?: MapDef;
 }
 
 export interface Level {
@@ -72,305 +154,62 @@ export interface Level {
   gaps: Record<string, number>;
   /** Cracked walls you must blast with the bazooka. */
   breakables: BreakableWall[];
+  /** Moving platforms, crumbling floors, blinking blocks and lasers. */
+  clockwork: Clockwork;
+  /** Jump pads, speed strips, rails and wind. */
+  gadgets: Gadgets;
+  /** Targets, gates, bridges and crates. */
+  works: Works;
+  /** clockwork, gadgets and works, in the order they step */
+  systems: LevelSystem[];
+  /** indoor levels: the rooms (solid floors, pits, walls, doors) */
+  rooms?: Rooms;
+  /** turrets, drones, saws and chasers */
+  enemies: Enemies;
+  /** map levels: spikes, traps, signs and the safety net (tilemap.ts) */
+  map?: MapRuntime;
+  /** map levels: where you start, and which way you face */
+  spawn?: { pos: THREE.Vector3; yaw: number };
   /** Remove everything this level added to the scene and physics world. */
   dispose: () => void;
-}
-
-// ------------------------------------------------------------ gap sizes ----
-// Everything below is derived from the player's abilities.
-
-export const SPRINT = PLAYER.sprintSpeed;
-
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-
-/**
- * Gap sizes for a difficulty. `d.mech` (0..1) picks where each gap sits
- * between "just needs the move" (easy) and "the most the move can do" (hard).
- * Call AFTER applyDifficulty() so the bazooka settings are the right ones.
- */
-export function makeGaps(d: Difficulty, extra = 0) {
-  const m = Math.min(1, d.mech + extra);
-  const dj = jumpHeight(true);
-  const rj = rocketJump();
-  const rocketHeight = jumpArc(0, -100, false, rj.up).peak;
-
-  const g = {
-    /** normal running jump (lands 0.5-0.6 m higher) */
-    run: round1(jumpArc(SPRINT, 0.6).reach * lerp(0.38, 0.66, m)),
-    /** gap before a double-jump climb */
-    climbGap: round1(lerp(1.0, 2.0, m)),
-    /** climb that needs the double jump */
-    climbRise: round1(dj * lerp(0.62, 0.9, m)),
-    /** wall-run gap: longer than any double jump, shorter than a late wall run */
-    wallRun: round1(lerp(jumpArc(SPRINT, -0.8, true).reach + 1.0, wallRunReach(-0.8, true) - 0.4, m)),
-    /** rocket climb: too high for a double jump */
-    rocketClimbRise: round1(lerp(dj + 0.3, rocketHeight * 0.9, m)),
-    rocketClimbGap: 0,
-    /** double bazooka jump: too far for one rocket jump, needs the 2nd shot too */
-    rocketDoubleGap: 0,
-    /** final level's last gap: an even longer double bazooka jump */
-    finalDoubleGap: 0,
-    finalRise: 0,
-    finalGap: 0,
-  };
-  g.finalRise = g.rocketClimbRise;
-  const single = jumpArc(rj.forward, g.rocketClimbRise, false, rj.up).reach;
-  const double = rocketDoubleReach(g.rocketClimbRise);
-  g.rocketClimbGap = round1(single * lerp(0.35, 0.7, m));
-  g.rocketDoubleGap = round1(lerp(single + 0.8, double - 0.8, m));
-  g.finalDoubleGap = round1(lerp(single + 0.8, double - 0.8, Math.min(1, m + 0.25)));
-  g.finalGap = round1(single * lerp(0.45, 0.75, m));
-  return g;
-}
-export type Gaps = ReturnType<typeof makeGaps>;
-
-// ------------------------------------------------------------ materials ----
-
-const MAT = {
-  plat:   new THREE.MeshStandardMaterial({ color: 0x2b3344, roughness: 0.85, metalness: 0.08 }),
-  wall:   new THREE.MeshStandardMaterial({ color: 0x3c4459, roughness: 0.8, metalness: 0.06 }),
-  trim:   new THREE.MeshStandardMaterial({ color: 0x0f6f8a, emissive: 0x0d5a70, emissiveIntensity: 0.9, roughness: 0.5 }),
-  cp:     new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xffb020, emissiveIntensity: 1.2, roughness: 0.5 }),
-  rocket: new THREE.MeshStandardMaterial({ color: 0xff6a3d, emissive: 0xff4a1a, emissiveIntensity: 1.3, roughness: 0.5 }),
-  goal:   new THREE.MeshStandardMaterial({ color: 0x2ee6b0, emissive: 0x2ee6b0, emissiveIntensity: 1.6, roughness: 0.35 }),
-  danger: new THREE.MeshStandardMaterial({ color: 0x8a2f2f, emissive: 0x521010, emissiveIntensity: 0.7, roughness: 0.7 }),
-};
-type MatName = keyof typeof MAT;
-
-// -------------------------------------------------------------- builder ----
-
-interface PlaceOptions {
-  shift?: number;        // sideways offset (+ = right of travel)
-  cp?: boolean;          // checkpoint
-  finish?: boolean;
-  rocket?: boolean;      // orange outline: "use the bazooka here"
-  type?: SegmentType;
-  side?: number;
-  wallEnd?: number;
-}
-
-export class LevelBuilder {
-  readonly boxes: Box[] = [];
-  readonly bodies: CANNON.Body[] = [];
-  readonly breakables: BreakableWall[] = [];
-  private pendingBreaks: number[] | undefined;
-  finishPlatform: Platform | null = null;
-  readonly platforms: Platform[] = [];
-  readonly segments: Segment[] = [];
-  readonly checkpoints: Checkpoint[] = [];
-  private geos = new Map<MatName, THREE.BufferGeometry[]>();
-  private pendingBars: number[] | undefined;
-
-  // cursor: centre/top of the last platform, heading (fx,fz), half-depth along
-  // the heading (hf) and half-width across it (hr)
-  private c = { x: 0, z: 0, top: 0, fx: 0, fz: -1, hf: 0, hr: 0 };
-  private last!: Platform;
-
-  /** the scene (needed by things that keep their own mesh, like breakable walls) */
-  scene!: THREE.Scene;
-
-  constructor(private world: CANNON.World, private size = 1) {}
-
-  private alongX(): boolean { return Math.abs(this.c.fx) > 0.5; }
-
-  /** A solid box: drawn, collidable for the player, and solid in the physics world. */
-  block(x: number, y: number, z: number, sx: number, sy: number, sz: number, mat: MatName = 'plat', solid = true): void {
-    const g = new THREE.BoxGeometry(sx, sy, sz);
-    g.translate(x, y, z);
-    if (!this.geos.has(mat)) this.geos.set(mat, []);
-    this.geos.get(mat)!.push(g);
-    if (!solid) return;
-    this.boxes.push(boxFromCentre(x, y, z, sx, sy, sz));
-    // NOTE: the position must be given when the body is created. cannon computes a static
-    // body's bounding box once; moving it afterwards leaves that box at the origin and
-    // rockets fly straight through (this was a bug in the old version).
-    const body = new CANNON.Body({
-      mass: 0,
-      shape: new CANNON.Box(new CANNON.Vec3(sx / 2, sy / 2, sz / 2)),
-      position: new CANNON.Vec3(x, y, z),
-    });
-    this.world.addBody(body);
-    this.bodies.push(body);
-  }
-
-  /** Thin glowing strips around a platform's top edges. */
-  private outline(x: number, top: number, z: number, sx: number, sz: number, mat: MatName): void {
-    const t = 0.07, y = top + 0.011;
-    this.block(x, y, z - sz / 2 + t / 2, sx, 0.02, t, mat, false);
-    this.block(x, y, z + sz / 2 - t / 2, sx, 0.02, t, mat, false);
-    this.block(x - sx / 2 + t / 2, y, z, t, 0.02, sz, mat, false);
-    this.block(x + sx / 2 - t / 2, y, z, t, 0.02, sz, mat, false);
-  }
-
-  /** A floating 0.5 m slab (there is no ground: fall off and the level restarts). */
-  private platform(x: number, top: number, z: number, sx: number, sz: number, o: PlaceOptions): Platform {
-    const sy = 0.5;
-    this.block(x, top - sy / 2, z, sx, sy, sz);
-    this.outline(x, top, z, sx, sz, o.finish ? 'goal' : o.rocket ? 'rocket' : 'trim');
-    const p: Platform = {
-      index: this.platforms.length, x, z, top, cp: -1, finish: !!o.finish,
-      minX: x - sx / 2, maxX: x + sx / 2, minZ: z - sz / 2, maxZ: z + sz / 2,
-    };
-    if (o.cp) {
-      p.cp = this.checkpoints.length;
-      this.checkpoints.push({ pos: new THREE.Vector3(x, top, z), yaw: 0, platform: p });
-    }
-    if (o.finish) this.finishPlatform = p;
-    this.platforms.push(p);
-    return p;
-  }
-
-  start(x: number, top: number, z: number, w: number, d: number): void {
-    w *= this.size; d *= this.size;
-    Object.assign(this.c, { x, z, top, hf: d / 2, hr: w / 2 });
-    this.last = this.platform(x, top, z, w, d, { cp: true });
-  }
-
-  /** Next platform: `gap` metres past the current one, `rise` metres higher. */
-  place(gap: number, rise: number, w: number, d: number, o: PlaceOptions = {}): Platform {
-    w *= this.size; d *= this.size;
-    const c = this.c;
-    const rx = -c.fz, rz = c.fx;                      // right of heading
-    const along = c.hf + gap + d / 2;
-    const shift = o.shift ?? 0;
-    const x = c.x + c.fx * along + rx * shift;
-    const z = c.z + c.fz * along + rz * shift;
-    const top = c.top + rise;
-    const p = this.platform(x, top, z, this.alongX() ? d : w, this.alongX() ? w : d, o);
-    this.segments.push({
-      type: o.type ?? 'run', from: this.last, to: p, fx: c.fx, fz: c.fz,
-      side: o.side, wallEnd: o.wallEnd, bars: this.pendingBars, breaks: this.pendingBreaks,
-    });
-    this.pendingBars = undefined;
-    this.pendingBreaks = undefined;
-    Object.assign(c, { x, z, top, hf: d / 2, hr: w / 2 });
-    this.last = p;
-    return p;
-  }
-
-  turn(dir: -1 | 1): void {                           // -1 = left, +1 = right
-    const c = this.c;
-    const rx = -c.fz, rz = c.fx;
-    c.fx = rx * dir; c.fz = rz * dir;
-    [c.hf, c.hr] = [c.hr, c.hf];
-  }
-
-  /** Low bars across the current platform (slide or crouch under), at distances from its near edge. */
-  slideBars(positions: number[]): void {
-    const c = this.c;
-    positions = positions.map((p) => p * this.size);     // bigger/smaller platforms: bars move with them
-    for (const pos of positions) {
-      const a = -c.hf + pos;
-      this.block(c.x + c.fx * a, c.top + 1.18, c.z + c.fz * a,
-        this.alongX() ? 0.4 : c.hr * 2, 0.16, this.alongX() ? c.hr * 2 : 0.4, 'danger');
-    }
-    this.pendingBars = positions;
-  }
-
-  /**
-   * A cracked brick wall across the current platform, `at` metres from its near
-   * edge. Too tall to jump and wider than the platform: blast it with the bazooka.
-   */
-  breakWall(at: number): void {
-    const scene = this.scene;
-    const c = this.c;
-    at *= this.size;
-    const a = -c.hf + at, thick = 0.6, height = 4, width = c.hr * 2 + 3;
-    const x = c.x + c.fx * a, z = c.z + c.fz * a, y = c.top + height / 2;
-    const sx = this.alongX() ? thick : width, sz = this.alongX() ? width : thick;
-    const geo = new THREE.BoxGeometry(sx, height, sz);
-    // repeat the brick texture so bricks keep their size on any wall
-    const uv = geo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(sx, sz) / 2, uv.getY(i) * height / 2);
-    const mesh = new THREE.Mesh(geo, brickMaterial());
-    mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    scene.add(mesh);
-    const box = boxFromCentre(x, y, z, sx, height, sz);
-    this.boxes.push(box);
-    const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(sx / 2, height / 2, sz / 2)), position: new CANNON.Vec3(x, y, z) });
-    this.world.addBody(body);
-    this.bodies.push(body);
-    this.breakables.push({ mesh, box, body, broken: false });
-    this.pendingBreaks = [...(this.pendingBreaks ?? []), at];
-  }
-
-  /** A low ceiling over part of the current platform (from..to metres from its near edge): slide through. */
-  tunnel(from: number, to: number): void {
-    from *= this.size; to *= this.size;
-    const c = this.c;
-    const mid = -c.hf + (from + to) / 2, len = to - from;
-    this.block(c.x + c.fx * mid, c.top + 1.1 + 0.25, c.z + c.fz * mid,
-      this.alongX() ? len : c.hr * 2, 0.5, this.alongX() ? c.hr * 2 : len, 'danger');
-    this.pendingBars = [from, to];
-  }
-
-  /** Tall wall beside the route from `from` to `to` metres past the current platform's centre. */
-  wallBeside(side: number, from: number, to: number, lateral: number, height: number): void {
-    const c = this.c;
-    const rx = -c.fz, rz = c.fx;
-    const mid = (from + to) / 2, len = to - from;
-    this.block(c.x + c.fx * mid + rx * side * lateral, height / 2, c.z + c.fz * mid + rz * side * lateral,
-      this.alongX() ? len : 0.3, height, this.alongX() ? 0.3 : len, 'wall');
-  }
-
-  /** Single wall run: a wall on one side of a long gap. */
-  wallRun(side: number, gap: number, rise: number, w: number, d: number, o: PlaceOptions = {}): Platform {
-    const c = this.c;
-    this.wallBeside(side, c.hf - 0.6, c.hf + gap, Math.max(2.75, c.hr + 0.75), c.top + 3.6);
-    return this.place(gap, rise, w, d, { ...o, type: 'wallRun', side });
-  }
-
-  /** Two parallel walls, one after the other on opposite sides: run, jump across, run. */
-  staggered(lenA: number, lenB: number, rise: number, w: number, d: number, o: PlaceOptions = {}): Platform {
-    const c = this.c, width = 2.8, lat = width / 2 + 0.15, h = c.top + 4;
-    this.wallBeside(+1, c.hf, c.hf + lenA, lat, h);
-    this.wallBeside(-1, c.hf + lenA + 0.5, c.hf + lenA + 0.5 + lenB, lat, h);
-    const gap = lenA + 0.5 + lenB + 0.5;
-    return this.place(gap, rise, w, d, { ...o, type: 'staggered', side: +1, wallEnd: lenA, shift: -1 });
-  }
-
-  /** Two long parallel walls over a gap: wall-jump back and forth. */
-  zigzag(gap: number, rise: number, w: number, d: number, o: PlaceOptions = {}): Platform {
-    const c = this.c, width = 2.8, lat = width / 2 + 0.15, h = c.top + 4;
-    this.wallBeside(-1, c.hf, c.hf + gap, lat, h);
-    this.wallBeside(+1, c.hf, c.hf + gap, lat, h);
-    return this.place(gap, rise, w, d, { ...o, type: 'zigzag', side: +1 });
-  }
-
-  /** Merge all geometry per material into single meshes and add them to the scene. */
-  finishMeshes(scene: THREE.Scene): THREE.Group {
-    const group = new THREE.Group();
-    for (const [name, list] of this.geos) {
-      const merged = mergeGeometries(list, false);
-      list.forEach((g) => g.dispose());
-      if (!merged) continue;
-      const mesh = new THREE.Mesh(merged, MAT[name]);
-      mesh.castShadow = name === 'plat' || name === 'wall' || name === 'danger';
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
-    scene.add(group);
-    return group;
-  }
 }
 
 // --------------------------------------------------------------- build ----
 
 /** Build a level from its recipe and add it to the scene / physics world. */
 export function buildLevel(scene: THREE.Scene, world: CANNON.World, def: LevelDef, diff: Difficulty): Level {
+  if (def.map) return buildMapLevel(scene, world, def, def.map, diff);
+  if (!def.build) throw new Error(`Level "${def.id}" has no recipe and no map`);
   const L = new LevelBuilder(world, diff.size);
+  if (def.indoor) L.roomWidth = round1(ROOM_WIDTH * diff.size);      // the room IS the level: floors wall to wall
   const gaps = makeGaps(diff, def.extra ?? 0);
+  const expertGaps = makeGaps(diff, Math.max(def.extra ?? 0, 0.2));
   L.scene = scene;
-  def.build(L, gaps);
+  def.build(L, gaps, expertGaps);
+  // segments with lasers on their start platform are laser sections (unless they are something else already)
+  for (const s of L.segments) if (s.lasers && s.type === 'run') s.type = 'laser';
+  // leaving a jump pad / speed strip: that's what the section is about
+  for (const s of L.segments) if (s.type === 'run' && s.from.gadget) s.type = s.from.gadget === 'pad' ? 'pad' : 'boost';
+  // a gate on the start platform makes it a gate section
+  for (const s of L.segments) if (s.gate && s.type === 'run') s.type = 'gate';
+  // a section whose target is one of two contradicting switches
+  for (const s of L.segments) if (s.target?.isSwitch) s.type = 'switch';
+  // a pressure plate on the start platform: that's what the section is about
+  for (const s of L.segments) if (s.plate) s.type = s.plate.crate ? 'plateCrate' : 'plate';
+  // indoors: crushers, doors on a timer, low ceilings
+  for (const s of L.segments) if (s.lasers?.some((l) => l.crusher)) s.type = 'crusher';
+  for (const s of L.segments) if (s.gate?.cycle && (s.type === 'run' || s.type === 'gate')) s.type = 'timedDoor';
+  for (const s of L.segments) if (s.ceiling && s.type === 'run') s.type = 'ceiling';
   const finish = L.finishPlatform;
   if (!finish) throw new Error(`Level "${def.id}" has no finish platform`);
 
-  // beacon on the finish
+  // beacon on the finish, and a tall beam of light above it you can see from anywhere
   L.block(finish.x, finish.top + 1.0, finish.z, 0.35, 2.0, 0.35, 'goal');
-  const beaconLight = new THREE.PointLight(0x2ee6b0, 8, 14, 2);
-  beaconLight.position.set(finish.x, finish.top + 1.2, finish.z);
-  scene.add(beaconLight);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 70, 16, 1, true), BEAM);
+  beam.position.set(finish.x, finish.top + 35, finish.z);
+  scene.add(beam);
+  // (no light of its own any more: every point light makes EVERY pixel of the level more expensive
+  //  to draw; the glowing beacon, the beam and the bloom do the job)
 
   // each checkpoint faces the next platform
   for (const cp of L.checkpoints) {
@@ -380,14 +219,52 @@ export function buildLevel(scene: THREE.Scene, world: CANNON.World, def: LevelDe
 
   const group = L.finishMeshes(scene);
   const bounds = new THREE.Box3().setFromObject(group);
+  const clockwork = new Clockwork(scene, L.movers, diff.clock);
+  const gadgets = new Gadgets(scene, L.gadgets);
+  const works = new Works(scene, world, L.works);
+  for (const g of L.gadgets) {
+    if (g.kind === 'rail') { bounds.expandByPoint(new THREE.Vector3(...g.a)); bounds.expandByPoint(new THREE.Vector3(...g.b)); }
+  }
+  for (const w of L.works) {
+    if (w.kind === 'target') bounds.expandByPoint(new THREE.Vector3(...w.pos));
+    if (w.kind === 'crate') bounds.expandByPoint(new THREE.Vector3(w.home[0] + w.axis[0] * w.len, w.home[1], w.home[2] + w.axis[2] * w.len));
+  }
+  for (const m of L.movers) {                      // include everything that moves, at both ends of its path
+    const dist = m.kind === 'move' || m.kind === 'laser' ? m.dist / 2 : 0;
+    const dir = m.kind === 'move' || m.kind === 'laser' ? m.dir : [0, 0, 0];
+    for (const s of [-1, 1]) bounds.expandByPoint(new THREE.Vector3(m.centre[0] + dir[0] * dist * s, m.centre[1] + dir[1] * dist * s - m.size[1] / 2, m.centre[2] + dir[2] * dist * s));
+  }
+
+  // indoors: the rooms round the route (their ceilings are solid); the finish beam stops at the ceiling
+  const enemies = new Enemies(scene, L.enemies, diff.clock.speed);
+  const systems: LevelSystem[] = [clockwork, gadgets, works, enemies];
+  let rooms: Rooms | undefined;
+  if (def.indoor) {
+    const extra: THREE.Vector3[] = [];
+    for (const w of L.works) if (w.kind === 'target') extra.push(new THREE.Vector3(...w.pos));
+    for (const g of L.gadgets) {
+      if (g.kind === 'rail') extra.push(new THREE.Vector3(...g.a), new THREE.Vector3(...g.b));
+      // room for an updraft to carry you up, and for a jump pad's launch
+      if (g.kind === 'wind' && g.accel[1] > 0) extra.push(new THREE.Vector3((g.min[0] + g.max[0]) / 2, g.max[1] + 3.5, (g.min[2] + g.max[2]) / 2));
+      if (g.kind === 'pad') extra.push(new THREE.Vector3((g.box.minX + g.box.maxX) / 2, g.box.maxY + 6.5, (g.box.minZ + g.box.maxZ) / 2));
+    }
+    rooms = new Rooms(scene, L.platforms, L.segments, extra, levelTrim(), sharedNoise(), L.roomWidth);
+    L.boxes.push(...rooms.ceilings, ...rooms.walls);        // solid: you can run along them
+    systems.push(rooms);
+    const ceil = Math.min(...rooms.ceilings.filter((c) => finish.x > c.minX && finish.x < c.maxX && finish.z > c.minZ && finish.z < c.maxZ).map((c) => c.minY), finish.top + 8);
+    const h = ceil - finish.top;
+    beam.scale.y = h / 70; beam.position.y = finish.top + h / 2;
+  }
 
   return {
     def, boxes: L.boxes, platforms: L.platforms, segments: L.segments, checkpoints: L.checkpoints,
-    finish, bounds, gaps: { ...gaps }, breakables: L.breakables,
+    finish, bounds, gaps: { ...gaps }, breakables: L.breakables, clockwork, gadgets, works,
+    systems, rooms, enemies,
     dispose: () => {
-      scene.remove(group, beaconLight);
+      for (const s of systems) s.dispose();
+      scene.remove(group, beam);
+      beam.geometry.dispose();
       group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
-      beaconLight.dispose();
       for (const w of L.breakables) { scene.remove(w.mesh); w.mesh.geometry.dispose(); (w.mesh.material as THREE.Material).dispose(); }
       for (const b of L.bodies) if (b.world) world.removeBody(b);   // (broken walls are already out)
     },

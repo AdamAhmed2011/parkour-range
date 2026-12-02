@@ -44,6 +44,7 @@ body { font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-
 #boosts i { width: 8px; height: 8px; border-radius: 50%; background: #ffb454; box-shadow: 0 0 4px rgba(0,0,0,.7); }
 #boosts i.used { background: rgba(255,255,255,.18); }
 #boosts.grounded i { opacity: .35; }
+#boosts.off i { background: rgba(140,150,170,.35); box-shadow: none; }
 #boosts.empty i { animation: pip-empty .35s; }
 @keyframes pip-empty {
   0%, 100% { transform: translateX(0); }
@@ -102,6 +103,15 @@ body { font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-
 }
 #debug.hide { display: none; }
 
+/* framerate counter (Settings → Show framerate) */
+#fps {
+  position: fixed; left: 22px; top: 18px; z-index: 12; pointer-events: none; user-select: none;   /* above the menu's backdrop */
+  font: 600 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .06em; color: #cfe0f5;
+  background: rgba(10,13,20,.55); border: 1px solid rgba(255,255,255,.1); border-radius: 6px; padding: 5px 8px;
+}
+#fps.hide { display: none; }
+body.touch #fps { left: calc(84px + env(safe-area-inset-left, 0px)); }   /* clear of the phone pause button */
+
 #settings {
   position: fixed; top: 18px; right: 18px; width: 270px; max-height: calc(100vh - 90px); overflow-y: auto;
   padding: 14px 16px; border-radius: 12px; background: rgba(18,22,31,.88); border: 1px solid rgba(255,255,255,.12);
@@ -112,6 +122,8 @@ body { font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-
 #settings .row { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin: 8px 0; font-size: 12px; }
 #settings .row input { grid-column: 1 / -1; width: 100%; accent-color: #6f8fc7; }
 #settings output { font: 11px ui-monospace, Consolas, monospace; color: #9fb4d0; }
+#settings .row.toggle { align-items: center; cursor: pointer; }
+#settings .row.toggle input { grid-column: auto; width: 16px; height: 16px; margin: 0; }
 
 /* start / pause menu */
 #menu {
@@ -137,6 +149,8 @@ body { font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-
 #menu-levels .level .name { flex: 1; }
 #menu-levels .level .best { font: 11px ui-monospace, Consolas, monospace; color: #9fb4d0; }
 #menu-levels .level.done .num { background: #2ea36e; color: #fff; }
+#menu-levels .world { grid-column: 1 / -1; margin: 8px 2px 2px; font: 700 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #9fb4d0; }
+#menu-levels .level .num { min-width: 22px; width: auto; padding: 0 4px; border-radius: 11px; }
 #menu-levels .level.current { border-color: #4a92f0 !important; background: rgba(47,125,225,.18) !important; }
 @media (max-width: 560px) { #menu-levels { grid-template-columns: 1fr; } }
 #menu .c-goal { color: #5ef0b8; } #menu .c-cp { color: #ffc94a; } #menu .c-rocket { color: #ff8a3d; } #menu .c-bad { color: #ff6b6b; }
@@ -205,3 +219,48 @@ body.touch #settings { max-height: calc(100vh - 36px); }
 #rotate { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; text-align: center; padding: 24px;
   background: rgba(10,13,20,.94); color: #fff; font: 600 18px/1.4 ui-sans-serif, system-ui, sans-serif; }
 @media (orientation: portrait) { body.touch.playing #rotate { display: grid; } }
+
+/* speed lines at the screen edges when you go really fast (see fx.ts) */
+#speedlines {
+  position: fixed; inset: -10%; pointer-events: none; opacity: 0; z-index: 2;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.0) 0deg 4deg, rgba(255,255,255,0.55) 4.3deg, rgba(255,255,255,0.0) 4.8deg 9deg);
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 32%, black 75%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 32%, black 75%);
+}
+
+/* platform counter under the timer */
+#timer small.plat { margin-top: 3px; color: rgba(150,230,210,.85); }
+
+/* ---------------------------------------------------------- level editor --- */
+#editor { position: fixed; inset: 0; z-index: 60; display: none; flex-direction: column; background: #0c0e13; color: #dfe6f3; font: 13px system-ui, sans-serif; }
+#editor.show { display: flex; }
+#editor button, #editor select, #editor input { font: inherit; color: #dfe6f3; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 7px; padding: 5px 9px; }
+#editor button:hover { background: rgba(255,255,255,.14); cursor: pointer; }
+#editor .ed-primary { background: rgba(47,125,225,.35); border-color: #4a92f0; }
+#editor input[type=number] { width: 58px; }
+#editor input[type=range] { width: 100%; padding: 0; }
+.ed-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.1); }
+.ed-top b { margin-right: 6px; font-size: 15px; }
+.ed-top #ed-name { width: 160px; }
+.ed-spacer { flex: 1; }
+.ed-main { flex: 1; display: flex; min-height: 0; }
+.ed-side { width: 230px; overflow-y: auto; padding: 8px 10px; border-right: 1px solid rgba(255,255,255,.1); display: flex; flex-direction: column; gap: 5px; }
+.ed-group { margin-top: 6px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: #8fa3c0; font-weight: 600; }
+.ed-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.ed-tool, .ed-size-btn { text-align: left; font-size: 12px !important; padding: 4px 6px !important; display: flex; align-items: center; gap: 6px; }
+.ed-tool i { width: 12px; height: 12px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.3); }
+.ed-tool.on, .ed-size-btn.on { border-color: #4a92f0 !important; background: rgba(47,125,225,.3) !important; }
+.ed-note { font-size: 11.5px; color: rgba(223,230,243,.7); line-height: 1.35; }
+.ed-view { flex: 1; position: relative; min-width: 0; }
+.ed-view canvas { position: absolute; inset: 0; cursor: crosshair; }
+.ed-bottom { display: flex; gap: 16px; padding: 6px 10px; border-top: 1px solid rgba(255,255,255,.1); min-height: 20px; }
+#ed-status { color: #8fa3c0; min-width: 280px; }
+#ed-report.bad { color: #ff8a7a; }
+.ed-modal { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.ed-modal.hidden { display: none; }
+.ed-card { width: min(640px, 92vw); background: #161a23; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ed-card textarea { height: 220px; font: 12px ui-monospace, monospace; color: #dfe6f3; background: #0c0e13; border: 1px solid rgba(255,255,255,.14); border-radius: 7px; padding: 8px; }
+.ed-row { display: flex; gap: 8px; justify-content: flex-end; }
+#menu-mylevels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+#btn-back-editor { width: 100%; margin: 0 0 10px; }
+#my-levels-title small { text-transform: none; letter-spacing: 0; font-weight: 400; opacity: .7; }

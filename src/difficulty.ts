@@ -47,6 +47,8 @@ export interface Difficulty {
     jumpBufferTime: number;
     airAccel: number;
   };
+  /** timing things (clockwork.ts): clock speed for moving things and lasers, crumble wait, extra blink on-time */
+  clock: { speed: number; crumbleDelay: number; blinkOnBonus: number };
 }
 
 export const DIFFICULTIES: Record<DifficultyId, Difficulty> = {
@@ -54,11 +56,13 @@ export const DIFFICULTIES: Record<DifficultyId, Difficulty> = {
     id: 'easy', name: 'Easy', blurb: 'Big platforms, short jumps, automatic sprint. Fall and you go back to the last platform.',
     mech: 0.2, size: 1.35, autoSprint: true, respawnOnLastPlatform: true, landingRing: true,
     tweak: { airBoosts: 3, airBlastScale: 0.75, maxUpSpeed: 14.5, blastSideways: 0.25, assistWindow: 0.45, fullStrengthRadius: 2.2, magnetReach: 2.4, coyoteTime: 0.2, jumpBufferTime: 0.25, airAccel: 40 },
+    clock: { speed: 0.75, crumbleDelay: 1.1, blinkOnBonus: 0.15 },
   },
   hard: {
-    id: 'hard', name: 'Hard', blurb: 'Small platforms, gaps near the limit, no landing ring. Fall and the level restarts.',
+    id: 'hard', name: 'Hard', blurb: 'Small platforms, gaps near the limit, no landing ring. Fall and you go back to the start or the last gold checkpoint.',
     mech: 0.75, size: 0.8, autoSprint: false, respawnOnLastPlatform: false, landingRing: false,
     tweak: { airBoosts: 2, airBlastScale: 0.6, maxUpSpeed: 12.5, blastSideways: 1.0, assistWindow: 0, fullStrengthRadius: 1.2, magnetReach: 1.2, coyoteTime: 0.1, jumpBufferTime: 0.12, airAccel: 30 },
+    clock: { speed: 1, crumbleDelay: 0.6, blinkOnBonus: 0 },
   },
 };
 

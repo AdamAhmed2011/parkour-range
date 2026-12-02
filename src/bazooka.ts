@@ -1,11 +1,13 @@
 // ============================================================================
 // bazooka.ts — the rocket launcher: rockets, explosions, smoke, cooldown.
 //
-// Rockets fly straight, and when they hit something they explode. The blast
+// Rockets fly in an arc (they're pulled down by BAZOOKA.rocketGravity), and a
+// dotted line shows where a shot would go. When they hit something they explode. The blast
 // pushes the player away from it (that's how rocket jumps work: shoot the
 // ground under you) and knocks the furniture around.
 // ============================================================================
 
+import { Box } from './collision';
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,7 +18,8 @@ import { Sound } from './audio';
 interface Rocket {
   mesh: THREE.Mesh;
   pos: THREE.Vector3;
-  dir: THREE.Vector3;
+  dir: THREE.Vector3;      // which way it's pointing (along its velocity)
+  vel: THREE.Vector3;      // its velocity (m/s): gravity bends it down
   life: number;
   visualOffset: THREE.Vector3;  // starts at the tube's mouth, shrinks to 0 (rocket flies from the eye line)
   smokeTimer: number;
@@ -28,6 +31,18 @@ interface Blast { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; act
 const MAX_ROCKETS = 6;
 const MAX_BLASTS = 4;
 const MAX_SMOKE = 160;
+const ARC_POINTS = 60;
+
+/**
+ * The upward aim angle (radians) that makes a rocket hit a point `dx` metres away horizontally and
+ * `dy` metres higher, or null if it's out of reach. (The flatter of the two possible arcs.)
+ */
+export function aimPitch(dx: number, dy: number, v = BAZOOKA.rocketSpeed, g = BAZOOKA.rocketGravity): number | null {
+  if (dx < 1e-6) return dy >= 0 ? Math.PI / 2 : -Math.PI / 2;
+  const disc = v ** 4 - g * (g * dx * dx + 2 * dy * v * v);
+  if (disc < 0) return null;
+  return Math.atan((v * v - Math.sqrt(disc)) / (g * dx));
+}
 
 export class Bazooka {
   /** seconds until the next shot is allowed */
@@ -45,6 +60,9 @@ export class Bazooka {
   private readonly blasts: Blast[] = [];
   private readonly blastLight = new THREE.PointLight(0xffa04a, 0, 18, 2);
   private readonly aimMarker: THREE.Mesh;
+  private readonly arc: THREE.Points;
+  /** show the dotted arc (off in Potato mode) */
+  showArc = true;
   private readonly aimMat: THREE.MeshBasicMaterial;
 
   private readonly smoke: THREE.InstancedMesh;
@@ -92,7 +110,7 @@ export class Bazooka {
       mesh.visible = false;
       mesh.castShadow = true;
       scene.add(mesh);
-      this.rockets.push({ mesh, pos: new THREE.Vector3(), dir: new THREE.Vector3(), life: 0, visualOffset: new THREE.Vector3(), smokeTimer: 0, active: false });
+      this.rockets.push({ mesh, pos: new THREE.Vector3(), dir: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, visualOffset: new THREE.Vector3(), smokeTimer: 0, active: false });
     }
 
     // explosions: pooled fireballs + one shared light
@@ -112,6 +130,14 @@ export class Bazooka {
     this.aimMarker.renderOrder = 3;
     this.aimMarker.visible = false;
     scene.add(this.aimMarker);
+
+    // the rocket's path: a dotted arc from the gun to where it would land
+    const arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARC_POINTS * 3), 3));
+    this.arc = new THREE.Points(arcGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, transparent: true, opacity: 0.55, depthWrite: false }));
+    this.arc.frustumCulled = false;
+    this.arc.visible = false;
+    scene.add(this.arc);
 
     // smoke: ONE instanced mesh for every puff (one draw call)
     this.smoke = new THREE.InstancedMesh(
@@ -152,13 +178,92 @@ export class Bazooka {
 
   canFire(): boolean { return this.cooldownLeft <= 0; }
 
-  /** Show where an aimed rocket from `eye` along `dir` would explode. */
-  updateAim(eye: THREE.Vector3, dir: THREE.Vector3, player: Player, show: boolean): void {
-    if (!show) { this.aimMarker.visible = false; return; }
-    this.from.set(eye.x, eye.y, eye.z);
-    this.to.set(eye.x + dir.x * 80, eye.y + dir.y * 80, eye.z + dir.z * 80);
+  /**
+   * May blasts and the gun's kick launch the player right now? The game only allows rocket
+   * jumps from platforms before an orange-edged one, so the bazooka can't skip the other sections.
+   */
+  rocketJumps: () => boolean = () => true;
+
+  /** Boxes that are not in the physics world but should stop rockets (clockwork platforms). */
+  extraTargets: () => Box[] = () => [];
+  /** called when you try to rocket jump where it isn't allowed (to tell the player why) */
+  onNoRocketJump: () => void = () => {};
+
+  /**
+   * Closest hit along from->to: the physics world, or one of the extra boxes.
+   * Leaves the answer in this.ray (hitPointWorld, hitNormalWorld).
+   */
+  private castRay(): boolean {
     this.ray.reset();
-    if (!this.world.raycastClosest(this.from, this.to, { skipBackfaces: true }, this.ray)) { this.aimMarker.visible = false; return; }
+    let hit = this.world.raycastClosest(this.from, this.to, { skipBackfaces: true }, this.ray);
+    let best = hit ? this.ray.distance : Infinity;
+    const f = this.from, t = this.to;
+    const d = [t.x - f.x, t.y - f.y, t.z - f.z], o = [f.x, f.y, f.z];
+    for (const b of this.extraTargets()) {
+      // slab test: where the segment enters the box
+      const lo = [b.minX, b.minY, b.minZ], hi = [b.maxX, b.maxY, b.maxZ];
+      let tIn = 0, tOut = 1, axis = -1;
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(d[k]) < 1e-9) { if (o[k] < lo[k] || o[k] > hi[k]) { tIn = 2; break; } continue; }
+        let t0 = (lo[k] - o[k]) / d[k], t1 = (hi[k] - o[k]) / d[k];
+        if (t0 > t1) [t0, t1] = [t1, t0];
+        if (t0 > tIn) { tIn = t0; axis = k; }
+        tOut = Math.min(tOut, t1);
+      }
+      if (axis < 0 || tIn > tOut) continue;                 // missed, or starting inside it
+      const len = Math.hypot(d[0], d[1], d[2]);
+      if (tIn * len >= best) continue;
+      best = tIn * len; hit = true;
+      this.ray.hitPointWorld.set(o[0] + d[0] * tIn, o[1] + d[1] * tIn, o[2] + d[2] * tIn);
+      this.ray.hitNormalWorld.set(0, 0, 0);
+      (this.ray.hitNormalWorld as unknown as Record<string, number>)['xyz'[axis]] = -Math.sign(d[axis]);
+    }
+    return hit;
+  }
+
+  /**
+   * Fly a pretend rocket from `eye` along `dir` (same speed and gravity as a real one) until it
+   * hits something. Returns false if it doesn't hit anything within a few seconds; the hit is in
+   * this.ray. `onPoint` gets each point along the way (for the dotted arc).
+   */
+  private flyPath(eye: THREE.Vector3, dir: THREE.Vector3, onPoint?: (x: number, y: number, z: number, i: number) => void): boolean {
+    let x = eye.x, y = eye.y, z = eye.z;
+    let vx = dir.x * BAZOOKA.rocketSpeed, vy = dir.y * BAZOOKA.rocketSpeed, vz = dir.z * BAZOOKA.rocketSpeed;
+    const h = 1 / 20;                                     // (20 steps a second is plenty: the arc is a smooth curve)
+    for (let i = 0; i < 60; i++) {
+      onPoint?.(x, y, z, i);
+      vy -= BAZOOKA.rocketGravity * h;
+      this.from.set(x, y, z);
+      this.to.set(x + vx * h, y + vy * h, z + vz * h);
+      if (this.castRay()) return true;
+      x += vx * h; y += vy * h; z += vz * h;
+    }
+    return false;
+  }
+
+  private readonly lastEye = new THREE.Vector3(1e9, 0, 0);
+  private readonly lastDir = new THREE.Vector3();
+  private lastAimFrames = 0;
+  private lastAimAt = 0;
+
+  /** Show where an aimed rocket from `eye` along `dir` would explode (and its path). */
+  updateAim(eye: THREE.Vector3, dir: THREE.Vector3, player: Player, show: boolean): void {
+    if (!show) { this.aimMarker.visible = false; this.arc.visible = false; this.lastEye.x = 1e9; return; }
+    // standing still and not turning: the answer hasn't changed (checked again every 10 frames,
+    // in case something moved into the way)
+    if (this.lastEye.distanceToSquared(eye) < 1e-6 && this.lastDir.distanceToSquared(dir) < 1e-8 && ++this.lastAimFrames < 10) return;
+    // and never more than 60 times a second (with an unlocked frame rate the screen can't show more anyway)
+    const now = performance.now();
+    if (now - this.lastAimAt < 15 && this.lastEye.x !== 1e9) return;
+    this.lastAimAt = now;
+    this.lastEye.copy(eye); this.lastDir.copy(dir); this.lastAimFrames = 0;
+    const pts = this.arc.geometry.attributes.position as THREE.BufferAttribute;
+    let used = 0;
+    const hit = this.flyPath(eye, dir, (x, y, z, i) => { if (i < ARC_POINTS) { pts.setXYZ(i, x, y, z); used = i + 1; } });
+    // the arc: skip the first few metres (it would sit in front of your face), and not when aiming at your feet
+    this.arc.visible = this.showArc && dir.y > -0.6 && used > 3;
+    if (this.arc.visible) { this.arc.geometry.setDrawRange(2, used - 2); pts.needsUpdate = true; }
+    if (!hit) { this.aimMarker.visible = false; return; }
     const p = this.ray.hitPointWorld, n = this.ray.hitNormalWorld;
     this.aimMarker.position.set(p.x + n.x * 0.03, p.y + n.y * 0.03, p.z + n.z * 0.03);
     this.aimMarker.lookAt(p.x + n.x, p.y + n.y, p.z + n.z);
@@ -188,6 +293,7 @@ export class Bazooka {
     r.smokeTimer = 0;
     r.pos.copy(eye);
     r.dir.copy(dir).normalize();
+    r.vel.copy(r.dir).multiplyScalar(BAZOOKA.rocketSpeed);
     this.muzzle.getWorldPosition(this.tmp);
     r.visualOffset.copy(this.tmp).sub(eye);
     r.mesh.visible = true;
@@ -196,15 +302,18 @@ export class Bazooka {
     // and if it pushes you up while you're falling, the fall is cancelled first —
     // so shooting downward in mid-air always gives you extra height.
     // every shot in the air uses one of the BAZOOKA.airBoosts shots, and kicks harder
+    const launch = this.rocketJumps();
     const kick = this.tmp2.copy(r.dir).multiplyScalar(-(inAir ? BAZOOKA.airKick : BAZOOKA.fireKick));
     if (inAir) player.airBoosts--;
-    if (inAir && kick.y > 0 && player.vel.y < 0) player.vel.y = 0;
-    player.applyImpulse(kick);
-    if (player.vel.y > BAZOOKA.maxUpSpeed) player.vel.y = BAZOOKA.maxUpSpeed;
+    if (launch) {
+      if (inAir && kick.y > 0 && player.vel.y < 0) player.vel.y = 0;
+      player.applyImpulse(kick);
+      if (player.vel.y > BAZOOKA.maxUpSpeed) player.vel.y = BAZOOKA.maxUpSpeed;
+    } else if (inAir && r.dir.y < -0.5) this.onNoRocketJump();
 
     // Easy: rocket-jump assist. Looking down and firing just after jumping always
     // works: the blast happens on the ground you just left, even if the rocket would miss.
-    if (inAir && BAZOOKA.assistWindow > 0 && r.dir.y < -0.6 && player.airTime < BAZOOKA.assistWindow) {
+    if (launch && inAir && BAZOOKA.assistWindow > 0 && r.dir.y < -0.6 && player.airTime < BAZOOKA.assistWindow) {
       this.deactivate(r);
       this.explode(this.tmp.set(player.pos.x, Math.min(player.lastGroundY, player.pos.y) + 0.1, player.pos.z), player, bodies);
     }
@@ -221,11 +330,11 @@ export class Bazooka {
     for (const r of this.rockets) {
       if (!r.active) continue;
       r.life += dt;
-      const travel = BAZOOKA.rocketSpeed * dt;
+      r.vel.y -= BAZOOKA.rocketGravity * dt;                // gravity bends its path down
+      r.dir.copy(r.vel).normalize();
       this.from.set(r.pos.x, r.pos.y, r.pos.z);
-      this.to.set(r.pos.x + r.dir.x * travel, r.pos.y + r.dir.y * travel, r.pos.z + r.dir.z * travel);
-      this.ray.reset();
-      const hit = this.world.raycastClosest(this.from, this.to, { skipBackfaces: true }, this.ray);
+      this.to.set(r.pos.x + r.vel.x * dt, r.pos.y + r.vel.y * dt, r.pos.z + r.vel.z * dt);
+      const hit = this.castRay();
       if (hit) {
         const p = this.ray.hitPointWorld;
         // explode slightly in front of the surface
@@ -253,7 +362,7 @@ export class Bazooka {
     // player: measured from the chest
     const chest = this.tmp2.set(player.pos.x, player.pos.y + player.height * 0.5, player.pos.z);
     const d = chest.distanceTo(point);
-    if (pushPlayer && d < R) {
+    if (pushPlayer && d < R && this.rocketJumps()) {
       const full = BAZOOKA.fullStrengthRadius;
       const falloff = 1 - Math.min(1, Math.max(0, (d - full) / (R - full)));
       const push = chest.sub(point);

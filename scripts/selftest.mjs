@@ -62,6 +62,8 @@ function client(wsUrl) {
     const msg = JSON.parse(m.data);
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     if (msg.method === 'Runtime.exceptionThrown') logs.push('EXCEPTION ' + msg.params.exceptionDetails.exception?.description);
+    // the test page crashed (e.g. the computer ran out of memory): say so and stop, instead of waiting forever
+    if (msg.method === 'Inspector.targetCrashed') { console.error('The test page crashed (out of memory?). No results.'); browser.kill(); process.exit(1); }
     if (process.env.SELFTEST_LIVE && msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'log') console.log(`  live ${((Date.now() - T0) / 1000).toFixed(0)}s: ` + String(msg.params.args[0]?.value ?? '').split(String.fromCharCode(10))[0]);
     if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') logs.push('console.error ' + msg.params.args.map((a) => a.value ?? a.description).join(' '));
   };
@@ -76,8 +78,11 @@ try {
   const c = await client(await connect());
   await c.send('Runtime.enable');
   await c.send('Page.enable');
+  await c.send('Inspector.enable');
+  // never hang for ever: give up after 40 minutes
+  setTimeout(() => { console.error('Self-test took more than 40 minutes: giving up.'); browser.kill(); process.exit(1); }, 40 * 60 * 1000).unref();
 
-  await c.send('Page.navigate', { url: URL_BASE + '?selftest' });
+  await c.send('Page.navigate', { url: URL_BASE + '?selftest' + (process.env.SELFTEST_LEVELS ? '&levels=' + process.env.SELFTEST_LEVELS : '') });
   let done = null;
   for (let i = 0; i < 300 && !done; i++) { await sleep(200); done = await evaluate(c, "document.getElementById('selftest')?.dataset.done ?? null"); }
   console.log(await evaluate(c, "document.getElementById('selftest')?.textContent ?? 'no result'"));

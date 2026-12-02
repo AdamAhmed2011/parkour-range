@@ -62,12 +62,19 @@ export class Player {
   lastGroundY = 0;
   private landDip = 0;
 
+  /** Grinding a rail (gadgets.ts snaps you onto it and keeps you on the line). */
+  grinding = false;
+  readonly grindDir = new THREE.Vector3(1, 0, 0);
+  grindSpeed = 0;
+
   /** One-step events, read and cleared by the game (sounds, effects). */
   events = { jumped: false, airJumped: false, wallJumped: false, landed: 0, slid: false };
 
   private readonly fwd = new THREE.Vector3();
   private readonly rightV = new THREE.Vector3();
   private readonly wish = new THREE.Vector3();
+  /** the direction you're pushing the stick / keys (world space, length 0 or 1) */
+  get wishDir(): THREE.Vector3 { return this.wish; }
   private readonly tangent = new THREE.Vector3();
 
   constructor(spawn: THREE.Vector3) {
@@ -95,6 +102,7 @@ export class Player {
     this.jumpBuffer = 0;
     this.viewRoll = 0;
     this.landDip = this.landOffset = 0;
+    this.grinding = false;
   }
 
   /** Push the player (explosions, gun kick). */
@@ -128,6 +136,8 @@ export class Player {
     this.wallCooldown = Math.max(0, this.wallCooldown - dt);
     this.airLock = Math.max(0, this.airLock - dt);
 
+    if (this.grinding) { this.grindMove(dt, boxes); return; }
+
     // crouch / slide: pressing crouch while running fast starts a slide
     if (inp.crouch && this.grounded && !this.sliding && this.slideCooldown <= 0 &&
         this.horizontalSpeed() > PLAYER.slideMinSpeed) this.startSlide();
@@ -142,7 +152,8 @@ export class Player {
 
     if (this.sliding) {
       this.slideTimer += dt;
-      if (!this.grounded || this.slideTimer > PLAYER.slideMaxTime ||
+      // it ends when you let go of slide (after a moment), run out of time or slow down
+      if (!this.grounded || this.slideTimer > PLAYER.slideMaxTime || (!inp.crouch && this.slideTimer > PLAYER.slideMinTime) ||
           this.horizontalSpeed() < PLAYER.crouchSpeed + 0.5) this.endSlide();
     }
 
@@ -193,6 +204,31 @@ export class Player {
     const rollTarget = this.wallActive
       ? -(this.wallNormal.x * this.rightV.x + this.wallNormal.z * this.rightV.z) * WALL.maxRoll : 0;
     this.viewRoll += (rollTarget - this.viewRoll) * Math.min(1, dt * (this.wallActive ? 18 : 10));
+  }
+
+  // --------------------------------------------------------------- grind ---
+
+  /** On a rail: glide along it at grindSpeed; jump to leave it (keeps the speed). */
+  private grindMove(dt: number, boxes: Box[]): void {
+    this.sliding = false; this.wallActive = false; this.crouching = false;
+    this.height += (PLAYER.height - this.height) * Math.min(1, dt * 12);
+    this.eye += (PLAYER.eyeStand - this.eye) * Math.min(1, dt * 14);
+    this.vel.copy(this.grindDir).multiplyScalar(this.grindSpeed);
+    this.airJumps = 1;
+    this.airBoosts = BAZOOKA.airBoosts;
+    this.airTime = 0;
+    if (this.jumpBuffer > 0) {
+      this.jumpBuffer = 0;
+      this.grinding = false;
+      this.vel.y = Math.max(0, this.vel.y) + PLAYER.jumpSpeed;
+      this.events.jumped = true;
+    }
+    this.pos.addScaledVector(this.vel, dt);
+    this.resolveHorizontal(boxes);
+    this.grounded = false;
+    this.viewRoll += (0 - this.viewRoll) * Math.min(1, dt * 10);
+    this.landDip = Math.max(0, this.landDip - dt * 0.9);
+    this.landOffset += (this.landDip - this.landOffset) * Math.min(1, dt * 28);
   }
 
   // ------------------------------------------------------ ground / air ---
@@ -315,16 +351,17 @@ export class Player {
       // end when: no wall, too long, too slow, not sprinting, or the wall turned a corner
       // (without the corner check you'd wrap round the wall's end and run back along its far side)
       const turned = hit ? hit.nx * this.wallStartNormal.x + hit.nz * this.wallStartNormal.z < 0.9 : true;
-      if (!hit || turned || this.wallTime > WALL.maxTime || hs < 3 || !this.sprinting) {
+      if (!hit || turned || this.wallTime > WALL.maxTime || hs < 3 || !this.sprinting || this.ceilingOnHead(boxes)) {
         this.endWallRun(WALL.cooldown);
         return;
       }
       this.wallTime += dt;
       this.wallNormal.set(hit.nx, 0, hit.nz).normalize();
       this.runAlongWall();
-      // hug the wall
-      const push = hit.dist - (PLAYER.radius + 0.06);
-      if (Math.abs(push) > 0.02) {
+      // hug the wall (gliding onto it: a jump of most of a metre in one step looks like going through something)
+      const most = WALL.hugSpeed * dt;
+      const push = Math.max(-most, Math.min(most, hit.dist - (PLAYER.radius + 0.06)));
+      if (Math.abs(push) > 0.002) {
         this.pos.x -= this.wallNormal.x * push;
         this.pos.z -= this.wallNormal.z * push;
       }
@@ -339,7 +376,7 @@ export class Player {
 
     // try to catch a wall: must be sprinting, in the air, and moving along it
     if (!this.sprinting || this.grounded || this.wallCooldown > 0 ||
-        hs <= WALL.attachMinSpeed || this.vel.y >= WALL.attachMaxUpSpeed) return;
+        hs <= WALL.attachMinSpeed || this.vel.y >= WALL.attachMaxUpSpeed || this.ceilingOnHead(boxes)) return;
     const near = nearL && nearR ? (nearL.dist <= nearR.dist ? nearL : nearR) : (nearL ?? nearR);
     if (!near) return;
     const tx = -near.nz, tz = near.nx;
@@ -349,6 +386,9 @@ export class Player {
 
     // not close enough yet: pull toward the wall (never toward one you're leaving)
     if (near.dist > PLAYER.radius + WALL.reach) {
+      // (in a corridor, with a wall on each side, only pull you to the one you're steering toward)
+      const steer = this.wish.x * -near.nx + this.wish.z * -near.nz;
+      if (nearL && nearR && steer < 0.3) return;
       if (vn < 0.5 && vn > -WALL.magnetSpeed) {
         this.vel.x += near.nx * (-WALL.magnetSpeed - vn);
         this.vel.z += near.nz * (-WALL.magnetSpeed - vn);
@@ -365,6 +405,20 @@ export class Player {
     this.vel.y = Math.min(Math.max(this.vel.y, 0) * 0.5 + WALL.attachLift, WALL.attachMaxPop);
     this.airJumps = 1;
     this.airBoosts = BAZOOKA.airBoosts;
+  }
+
+  /** Could your feet go down to `y` here without going into a floor? */
+  private roomBelow(y: number, boxes: Box[]): boolean {
+    const p = this.pos;
+    for (const b of boxes) if (b.maxY > y + 0.001 && b.maxY <= p.y + 0.001 && overlapsXZ(b, p.x, p.z, PLAYER.radius - 0.05)) return false;
+    return true;
+  }
+
+  /** Your head (nearly) touching something above: no wall running there (you'd skate along the ceiling). */
+  private ceilingOnHead(boxes: Box[]): boolean {
+    const p = this.pos, head = p.y + this.height;
+    for (const b of boxes) if (b.minY >= head - 0.05 && b.minY < head + 0.2 && overlapsXZ(b, p.x, p.z, PLAYER.radius)) return true;
+    return false;
   }
 
   /** Remove velocity into the wall and run along it at exactly sprint speed. */
@@ -389,11 +443,12 @@ export class Player {
   /** Nearest runnable wall in direction (dirX, dirZ) from the player, if close enough. */
   private probeWall(dirX: number, dirZ: number, boxes: Box[], reach = PLAYER.radius + WALL.reach): WallHit | null {
     const p = this.pos;
-    const chest = p.y + 1.05, top = p.y + this.height - 0.15;
+    const chest = p.y + 1.05;
     let best: WallHit | null = null;
     for (const b of boxes) {
-      if (b.maxY < chest || b.minY > top) continue;
-      if (b.maxY - b.minY < WALL.minWallHeight) continue;
+      // (a wall comes down to your chest at least: the ceiling, or the edge of the next bit of it, isn't one)
+      if (b.maxY < chest || b.minY > chest) continue;
+      if (b.maxY - b.minY < WALL.minWallHeight || b.noRun) continue;
       const cx = Math.max(b.minX, Math.min(p.x, b.maxX));
       const cz = Math.max(b.minZ, Math.min(p.z, b.maxZ));
       const dx = p.x - cx, dz = p.z - cz;                 // wall -> player
@@ -429,6 +484,12 @@ export class Player {
       const dxMin = p.x - (b.minX - r), dxMax = (b.maxX + r) - p.x;
       const dzMin = p.z - (b.minZ - r), dzMax = (b.maxZ + r) - p.z;
       const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+      // only your head in it (a ceiling): the way out is down, not a shove sideways along under it
+      // (in the air, a little way in, and only if that doesn't put your feet through a floor)
+      const down = head - b.minY;
+      if (!this.grounded && b.minY > feet + 0.3 && down < m && down < 0.3 && this.roomBelow(b.minY - this.height, boxes)) {
+        p.y = b.minY - this.height; if (this.vel.y > 0) this.vel.y = 0; continue;
+      }
       if (m === dxMin) { p.x = b.minX - r; if (this.vel.x > 0) this.vel.x = 0; }
       else if (m === dxMax) { p.x = b.maxX + r; if (this.vel.x < 0) this.vel.x = 0; }
       else if (m === dzMin) { p.z = b.minZ - r; if (this.vel.z > 0) this.vel.z = 0; }
@@ -447,7 +508,10 @@ export class Player {
     } else {
       for (const b of boxes) {
         if (!overlapsXZ(b, p.x, p.z, r)) continue;
-        if (prevY + this.height <= b.minY + 0.002 && p.y + this.height > b.minY) {
+        // (head through its underside, from below it or already a little in it: either way, back under it)
+        const crossed = prevY + this.height <= b.minY + 0.002 && p.y + this.height > b.minY;
+        const inIt = p.y < b.minY - 0.3 && p.y + this.height > b.minY && this.roomBelow(b.minY - this.height, boxes);
+        if (crossed || inIt) {
           p.y = b.minY - this.height; this.vel.y = 0;
         }
       }

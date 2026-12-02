@@ -57,15 +57,19 @@ export class Menu {
   }
 
   /** The list of levels (click one to play it). */
-  setLevels(levels: { name: string; best: string | null; done: boolean; current: boolean }[], pick: (i: number) => void): void {
+  setLevels(levels: { name: string; best: string | null; done: boolean; current: boolean; num?: string; world?: string }[], pick: (i: number) => void): void {
     const box = $('menu-levels');
     box.innerHTML = '';
     levels.forEach((lv, i) => {
+      if (lv.world) {                                       // a new world starts here
+        const h = document.createElement('div'); h.className = 'world'; h.textContent = lv.world;
+        box.append(h);
+      }
       const b = document.createElement('button');
       b.tabIndex = -1;
       b.className = 'level' + (lv.current ? ' current' : '') + (lv.done ? ' done' : '');
       b.setAttribute('data-capture-ignore', '');
-      const n = document.createElement('span'); n.className = 'num'; n.textContent = lv.done ? '✓' : String(i + 1);
+      const n = document.createElement('span'); n.className = 'num'; n.textContent = lv.done ? '✓' : (lv.num ?? String(i + 1));
       const t = document.createElement('span'); t.className = 'name'; t.textContent = lv.name;
       const best = document.createElement('span'); best.className = 'best'; best.textContent = lv.best ?? '';
       b.append(n, t, best);

@@ -1,5 +1,6 @@
 // ============================================================================
-// avatar.ts — the player's body: a capsule torso with two swinging legs.
+// avatar.ts — the player's body: an armoured runner with a helmet and visor,
+// a chest plate, a backpack, swinging arms and legs with boots.
 //
 // It is animated in code ("procedural animation"): legs swing with the
 // running speed, tuck when jumping, go forward when sliding, the body leans
@@ -26,8 +27,13 @@ export class Avatar {
   private readonly rig = new THREE.Group(); // lean / squash / bounce (pivot at the feet)
   private readonly legL: THREE.Group;
   private readonly legR: THREE.Group;
-  private readonly visor: THREE.Mesh;
+  private readonly armL: THREE.Group;
+  private readonly armR: THREE.Group;
+  /** the visor (it glows: which way you face) */
+  readonly visor: THREE.Mesh;
   private readonly hips: THREE.Mesh;
+  /** head, arms, backpack: third person only (in first person they'd block the view) */
+  private readonly outer: THREE.Object3D[] = [];
 
   private stride = 0;
   private yaw = 0;
@@ -52,25 +58,52 @@ export class Avatar {
     this.rig.add(torso);
 
     const legGeo = new THREE.CapsuleGeometry(LEG_R, HIP_Y - LEG_R * 2, 4, 10);
+    const bootGeo = new THREE.BoxGeometry(0.17, 0.12, 0.3), bootMat = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.6 });
     const makeLeg = (x: number): THREE.Group => {
       const pivot = new THREE.Group();                    // rotates at the hip
       pivot.position.set(x, HIP_Y, 0);
       const leg = new THREE.Mesh(legGeo, legMat);
       leg.position.y = -HIP_Y / 2;
       leg.castShadow = true;
-      pivot.add(leg);
+      const boot = new THREE.Mesh(bootGeo, bootMat);
+      boot.position.set(0, -HIP_Y + 0.06, -0.05);
+      boot.castShadow = true;
+      pivot.add(leg, boot);
       this.rig.add(pivot);
       return pivot;
     };
     this.legL = makeLeg(-0.13);
     this.legR = makeLeg(0.13);
 
-    // visor: shows which way you face (third person only)
-    this.visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.12, 0.12),
-      new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.25, metalness: 0.6, emissive: 0x6fd3ff, emissiveIntensity: 0.35 }));
-    this.visor.position.set(0, 1.55, -0.25);
-    this.rig.add(this.visor);
+    // armour and details: dark plates, a glowing stripe, boots
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.45, metalness: 0.55 });
+    const glowMat = new THREE.MeshStandardMaterial({ color: 0x6fd3ff, emissive: 0x6fd3ff, emissiveIntensity: 1.4, roughness: 0.4 });
+    const add = (m: THREE.Mesh, x: number, y: number, z: number, outer = true): THREE.Mesh => {
+      m.position.set(x, y, z); m.castShadow = true; this.rig.add(m); if (outer) this.outer.push(m); return m;
+    };
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.34, 0.12), plateMat), 0, 1.3, -0.24);                 // chest plate
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.04, 0.02), glowMat), 0, 1.36, -0.305);                  // its stripe
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.46, 0.2), plateMat), 0, 1.28, 0.3);                     // backpack
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 8), glowMat), 0.12, 1.28, 0.41);         // its glowing tubes
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 8), glowMat), -0.12, 1.28, 0.41);
+    // the head: a helmet with a visor that shows which way you face
+    const head = add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 14), bodyMat), 0, 1.66, -0.02);
+    head.scale.set(1, 1.08, 1.05);
+    this.visor = add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.09, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.2, metalness: 0.7, emissive: 0x6fd3ff, emissiveIntensity: 0.9 })), 0, 1.67, -0.16);
+    // arms: they swing against the legs (pivots at the shoulders)
+    const armGeo = new THREE.CapsuleGeometry(0.075, 0.5, 4, 10), padGeo = new THREE.SphereGeometry(0.12, 12, 8);
+    const makeArm = (x: number): THREE.Group => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, 1.45, 0);
+      const arm = new THREE.Mesh(armGeo, legMat); arm.position.y = -0.3; arm.castShadow = true;
+      const pad = new THREE.Mesh(padGeo, plateMat); pad.scale.set(1, 0.7, 1.1); pad.castShadow = true;
+      pivot.add(arm, pad);
+      this.rig.add(pivot); this.outer.push(pivot);
+      return pivot;
+    };
+    this.armL = makeArm(-0.36);
+    this.armR = makeArm(0.36);
 
     // first-person hip piece: below the eye, slightly behind it, never clips the camera
     this.hips = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.2, 6, 12), bodyMat);
@@ -109,6 +142,9 @@ export class Avatar {
     this.legRAngle = approach(this.legRAngle, tr, rate, dt);
     this.legL.rotation.x = this.legLAngle;
     this.legR.rotation.x = this.legRAngle;
+    // arms: against the legs; forward on a wall run, back in a slide
+    this.armL.rotation.x = p.sliding ? -0.9 : p.wallActive ? 0.9 : -this.legLAngle * 0.8;
+    this.armR.rotation.x = p.sliding ? -0.9 : p.wallActive ? 0.9 : -this.legRAngle * 0.8;
 
     // body motion: only tilt in third person (in first person a tilted torso would swing into view)
     const tilt = thirdPerson ? 1 : 0;
@@ -131,13 +167,13 @@ export class Avatar {
     const stretch = !p.grounded && !p.wallActive && p.vel.y > 2 ? 0.05 : 0;
     this.rig.scale.set(1 + 0.1 * squash - stretch * 0.5, 1 - 0.13 * squash + stretch, 1 + 0.1 * squash - stretch * 0.5);
 
-    this.visor.visible = thirdPerson;
+    for (const o of this.outer) o.visible = thirdPerson;
     this.hips.visible = !thirdPerson;
   }
 
-  /** In orbit view show the full body with its visor. */
+  /** In orbit view show the full body. */
   showFull(): void {
-    this.visor.visible = true;
+    for (const o of this.outer) o.visible = true;
     this.hips.visible = false;
   }
 }

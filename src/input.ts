@@ -48,11 +48,14 @@ export class Input {
   onLook: (dx: number, dy: number) => void = () => {};
   /** Pointer lock gained / lost. */
   onLockChange: (locked: boolean) => void = () => {};
+  /** Off (the level editor is open): keys and mouse buttons don't reach the game. */
+  suspended = false;
   /** When set, the next key or mouse button goes here (Controls screen). Escape cancels with null. */
   capture: ((code: string | null) => void) | null = null;
 
   constructor(private target: HTMLElement, readonly bindings: Bindings) {
     addEventListener('keydown', (e) => {
+      if (this.suspended) return;
       if (this.capture) {
         e.preventDefault();
         const cb = this.capture; this.capture = null;
@@ -73,6 +76,7 @@ export class Input {
 
     // mouse buttons (pointerdown and mousedown both arrive: count once)
     const down = (e: MouseEvent): void => {
+      if (this.suspended) return;
       const code = `Mouse${e.button}`;
       if (this.capture) {
         if ((e.target as HTMLElement)?.closest?.('[data-capture-ignore]')) return;

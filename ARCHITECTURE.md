@@ -165,6 +165,15 @@ clock, so they line up the same on every run. They move their collision boxes
 the finish platform, saves best times, and calls `onFall` when you drop below
 the level.
 
+**Indoor levels (World 5) are tile maps** instead of scripts. `maps.ts` draws
+each one as rows of letters (`#` wall, `.` floor, `^` spikes, `t` turret...),
+and `tilemap.ts` turns a map into the same kind of `Level`: merged walls, floors
+and ceilings, spikes, traps and enemies (`enemies.ts`), with the start,
+checkpoints and finish as its "platforms", so the timer and respawning work
+unchanged. `route.ts` searches a map for a way from start to finish (the level
+editor, `editor.ts`, uses it too), and `maprobot.ts` plays that route in the
+self-test.
+
 ## 4. The bazooka and physics (`bazooka.ts`, `furniture.ts`, `breakable.ts`, `scene.ts`)
 
 `scene.ts` creates the three.js renderer, camera and lights, plus a

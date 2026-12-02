@@ -13,6 +13,12 @@ export class Sound {
   private noise: AudioBuffer | null = null;
 
   private windGain: GainNode | null = null;
+  private song = 0;
+
+  /** Which song to play (see music.ts SONGS); remembered until the music starts on the first click. */
+  setSong(index: number): void { this.song = index; this.music?.setSong(index); }
+  /** the song that is (or will be) playing */
+  get songIndex(): number { return this.song; }
 
   unlock(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -24,6 +30,7 @@ export class Sound {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.startWind();
       this.music = new Music(this.ctx, this.noise);
+      this.music.setSong(this.song);
       this.music.start();
     } catch {
       this.ctx = null;
@@ -115,6 +122,47 @@ export class Sound {
   crumble(): void {         // a wall breaking: low rumble + crunchy bits
     this.burst('lowpass', 700, 60, 0.6, 0.9);
     this.burst('bandpass', 2600, 400, 0.25, 0.4);
+  }
+
+  /** Died (spikes, a hit, a fall): a heavy thud, a crunch, and a tone falling away. */
+  death(): void {
+    this.burst('lowpass', 500, 40, 0.75, 0.55);
+    this.burst('bandpass', 1800, 250, 0.3, 0.3);
+    this.tone(330, 55, 0.3, 0.7);
+    this.tone(220, 40, 0.18, 0.9);
+  }
+
+  zap(): void {             // touched a laser
+    this.tone(1400, 180, 0.25, 0.22);
+    this.burst('highpass', 3000, 1500, 0.2, 0.12);
+  }
+
+  crack(): void {           // a cracked floor starts to give way
+    this.burst('bandpass', 1400, 300, 0.18, 0.25);
+  }
+
+  boing(): void {           // a jump pad
+    this.tone(180, 720, 0.22, 0.32);
+    this.burst('lowpass', 600, 120, 0.15, 0.2);
+  }
+
+  whoosh(): void {          // a speed strip
+    this.burst('bandpass', 600, 3200, 0.22, 0.45);
+  }
+
+  grind(): void {           // landing on a rail
+    this.burst('highpass', 5200, 2600, 0.12, 0.35);
+    this.tone(1900, 1500, 0.05, 0.3);
+  }
+
+  ding(): void {            // a target hit
+    this.tone(1320, 1300, 0.18, 0.5);
+    this.tone(1980, 1960, 0.08, 0.4);
+  }
+
+  clank(): void {           // a gate / bridge / crate moving
+    this.burst('lowpass', 900, 80, 0.3, 0.5);
+    this.tone(70, 45, 0.25, 0.35);
   }
 
   jump(): void { this.burst('highpass', 1800, 900, 0.05, 0.08); }

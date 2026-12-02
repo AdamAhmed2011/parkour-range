@@ -39,8 +39,9 @@ export const PLAYER = {
   slideMinSpeed: 5.5,       // need at least this speed to start a slide (else you just crouch)
   slideBoost: 2.5,          // speed added when a slide starts
   slideMinBoostedSpeed: 11, // a slide always starts at least this fast
-  slideFriction: 4,         // speed lost per second while sliding
-  slideMaxTime: 1.1,
+  slideFriction: 3,         // speed lost per second while sliding
+  slideMaxTime: 1.6,        // the longest slide, if you keep holding slide
+  slideMinTime: 0.3,        // let go of slide after this and you stand up again
   slideCooldown: 0.4,       // stops slide-spamming for free speed
 };
 
@@ -57,6 +58,7 @@ export const WALL = {
   airLockTime: 0.3,         // after a wall jump, air steering is off this long (so you reach the other wall)
   cooldown: 0.22,           // can't re-catch a wall for this long after leaving one
   reach: 0.8,               // how far beyond your body a wall is caught
+  hugSpeed: 7,              // how fast a wall run pulls you in against the wall (m/s): a quick glide, not a jump
   magnetReach: 1.8,         // sprinting in the air this close to a wall pulls you onto it
   magnetSpeed: 4,           // ...at this speed (so first person doesn't need perfect distance)
   minWallHeight: 1.2,       // shorter things aren't wall-runnable
@@ -66,7 +68,8 @@ export const WALL = {
 
 export const BAZOOKA = {
   cooldown: 0.35,           // seconds between shots
-  rocketSpeed: 70,          // fast = hits almost where you aim, right away
+  rocketSpeed: 70,          // how fast a rocket leaves the tube (the rocket-jump distances depend on it)
+  rocketGravity: 16,        // rockets fall in an arc (m/s²): aim a little high for far targets
   rocketRadius: 0.16,       // the rocket is much bigger than the old bullet
   rocketLife: 4,
   explosionRadius: 5.0,

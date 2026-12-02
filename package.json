@@ -1,7 +1,7 @@
 {
   "name": "parkour-range",
   "productName": "Parkour Range",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "description": "A first-person parkour game: sprint, slide, wall-run and rocket-jump.",
   "private": true,
   "type": "module",

@@ -81,6 +81,12 @@ export class Furniture {
     }, undefined, onError);
   }
 
+  /** Is any piece still moving (not asleep)? */
+  awake(): boolean {
+    for (const b of this.bodies) if (b.sleepState !== CANNON.Body.SLEEPING) return true;
+    return false;
+  }
+
   /** Put back any piece that fell off into the sky. */
   resetFallen(belowY: number): void {
     for (const p of this.pieces) {

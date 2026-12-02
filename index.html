@@ -26,6 +26,7 @@
   <div id="msg"></div>
   <div id="tip"></div>
   <div id="debug" class="hide"></div>
+  <div id="fps" class="hide">– FPS</div>
 
   <!-- touch controls (phones / tablets), see src/touch.ts -->
   <div id="touch">
@@ -58,10 +59,14 @@
           <button id="btn-hard" data-capture-ignore>Hard <small>— for experienced players</small></button>
         </div>
         <p class="goal small" id="mode-blurb"></p>
+        <button id="btn-back-editor" class="primary hidden" data-capture-ignore>Back to the editor</button>
         <div class="levels-title">Levels</div>
         <div id="menu-levels"></div>
+        <div class="levels-title" id="my-levels-title">My levels <small>(made in the level editor)</small></div>
+        <div id="menu-mylevels"></div>
         <p class="goal small">Reach the <b class="c-goal">green beacon</b> at the end of each level. Esc pauses.</p>
         <div class="row-buttons">
+          <button id="btn-editor" data-capture-ignore>Level editor</button>
           <button id="btn-controls" data-capture-ignore>Change controls</button>
           <button id="btn-menu-settings" data-capture-ignore>Settings</button>
         </div>

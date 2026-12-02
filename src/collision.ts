@@ -11,6 +11,8 @@ export interface Box {
   minX: number; maxX: number;
   minY: number; maxY: number;
   minZ: number; maxZ: number;
+  /** a wall you can't wall-run on (indoor room walls: only the marked wall-run walls are runnable) */
+  noRun?: boolean;
 }
 
 /** Box from a centre point and full sizes. */
